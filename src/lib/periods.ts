@@ -2,20 +2,25 @@ import {
   addDays,
   differenceInCalendarDays,
   endOfMonth,
-  endOfWeek,
   endOfYear,
   format,
   parseISO,
   startOfMonth,
-  startOfWeek,
   startOfYear,
   subDays,
 } from 'date-fns';
 import type { ISODate } from '@/types';
 
-export type PeriodKey = 'today' | 'week' | 'month' | 'year' | 'custom';
+export type PeriodKey = 'today' | 'month' | 'year' | 'custom';
 
-export const periodKeys: readonly PeriodKey[] = ['today', 'week', 'month', 'year', 'custom'];
+export const periodKeys: readonly PeriodKey[] = ['today', 'month', 'year', 'custom'];
+
+/** Maps legacy or unknown values (e.g. a stored `'week'`) onto a supported key. */
+export function normalizePeriodKey(value: unknown): PeriodKey {
+  return typeof value === 'string' && (periodKeys as readonly string[]).includes(value)
+    ? (value as PeriodKey)
+    : 'month';
+}
 
 export interface DateRange {
   start: ISODate;
@@ -24,7 +29,6 @@ export interface DateRange {
 
 export interface PeriodOptions {
   today?: Date;
-  firstDayOfWeek?: number;
   customStart?: string;
   customEnd?: string;
 }
@@ -46,16 +50,10 @@ function isValidDateKey(value: string | undefined): value is string {
 
 export function resolvePeriodRange(period: PeriodKey, options: PeriodOptions = {}): DateRange {
   const today = options.today ?? new Date();
-  const weekStartsOn = ((options.firstDayOfWeek ?? 1) % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
   switch (period) {
     case 'today':
       return { start: toDateKey(today), end: toDateKey(today) };
-    case 'week':
-      return {
-        start: toDateKey(startOfWeek(today, { weekStartsOn })),
-        end: toDateKey(endOfWeek(today, { weekStartsOn })),
-      };
     case 'year':
       return {
         start: toDateKey(startOfYear(today)),

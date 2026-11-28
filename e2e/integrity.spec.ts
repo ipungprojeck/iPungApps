@@ -19,13 +19,9 @@ test('wallet balances follow transaction create, edit, and delete', async ({ pag
 
   await page.goto('/wallets');
   const cashCard = () =>
-    page
-      .locator('#main-content li')
-      .filter({ has: page.getByRole('heading', { name: 'Cash', exact: true }) });
+    page.locator('#main-content li').filter({ has: page.getByText('Cash', { exact: true }) });
   const eWalletCard = () =>
-    page
-      .locator('#main-content li')
-      .filter({ has: page.getByRole('heading', { name: 'E-wallet', exact: true }) });
+    page.locator('#main-content li').filter({ has: page.getByText('E-wallet', { exact: true }) });
 
   await expect(cashCard()).toContainText(amount('150,000'));
   await expect(eWalletCard()).toContainText(amount('100,000'));

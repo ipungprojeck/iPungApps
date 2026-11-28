@@ -2,6 +2,7 @@ export type FinanceErrorCode =
   | 'WALLET_NOT_FOUND'
   | 'WALLET_ARCHIVED'
   | 'WALLET_CURRENCY_LOCKED'
+  | 'WALLET_MERGE_CURRENCY'
   | 'CATEGORY_NOT_FOUND'
   | 'CATEGORY_KIND_MISMATCH'
   | 'CATEGORY_PARENT_INVALID'
@@ -41,6 +42,7 @@ export type FinanceErrorCode =
   | 'VAULT_PIN_TOO_SHORT'
   | 'VAULT_PIN_INVALID'
   | 'VAULT_DECRYPT_FAILED'
+  | 'VAULT_LOCKED'
   | 'INVALID_AMOUNT';
 
 export class FinanceError extends Error {

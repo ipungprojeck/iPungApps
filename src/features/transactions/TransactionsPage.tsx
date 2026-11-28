@@ -9,6 +9,9 @@ import {
   Plus,
   ReceiptText,
   Trash2,
+  TrendingDown,
+  TrendingUp,
+  Wallet as WalletIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -28,6 +31,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Select } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { StatCard, StatGrid } from '@/components/ui/StatCard';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useMoney } from '@/hooks/useMoney';
 import { isEditableTransaction } from '@/lib/balances';
@@ -456,26 +460,50 @@ export default function TransactionsPage({ embedded = false }: { embedded?: bool
         </header>
       )}
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2">
-        <Card className="p-5">
-          <p className="text-sm font-medium text-content-muted">{t('transactions.totalIncome')}</p>
-          <Money
-            amountMinor={totals.income}
-            currency={money.displayCurrency}
-            convert={false}
-            className="mt-2 text-2xl font-bold text-income-700 dark:text-income-400"
-          />
-        </Card>
-        <Card className="p-5">
-          <p className="text-sm font-medium text-content-muted">{t('transactions.totalExpense')}</p>
-          <Money
-            amountMinor={totals.expense}
-            currency={money.displayCurrency}
-            convert={false}
-            className="mt-2 text-2xl font-bold text-expense-700 dark:text-expense-400"
-          />
-        </Card>
-      </div>
+      <StatGrid className="mb-6">
+        <StatCard
+          label={t('transactions.summary.income')}
+          icon={TrendingUp}
+          tone="income"
+          value={
+            <Money amountMinor={totals.income} currency={money.displayCurrency} convert={false} />
+          }
+          hint={t('transactions.summary.incomeHint')}
+          info={t('transactions.summary.incomeInfo')}
+        />
+        <StatCard
+          label={t('transactions.summary.expense')}
+          icon={TrendingDown}
+          tone="expense"
+          value={
+            <Money amountMinor={totals.expense} currency={money.displayCurrency} convert={false} />
+          }
+          hint={t('transactions.summary.expenseHint')}
+          info={t('transactions.summary.expenseInfo')}
+        />
+        <StatCard
+          label={t('transactions.summary.net')}
+          icon={WalletIcon}
+          tone="brand"
+          value={
+            <Money
+              amountMinor={totals.income - totals.expense}
+              currency={money.displayCurrency}
+              convert={false}
+            />
+          }
+          hint={t('transactions.summary.netHint')}
+          info={t('transactions.summary.netInfo')}
+        />
+        <StatCard
+          label={t('transactions.summary.count')}
+          icon={ReceiptText}
+          tone="neutral"
+          value={money.formatNumber(filtered.length, 0)}
+          hint={t('transactions.summary.countHint')}
+          info={t('transactions.summary.countInfo')}
+        />
+      </StatGrid>
 
       <Card className="mb-6 p-4 sm:p-5">
         <form

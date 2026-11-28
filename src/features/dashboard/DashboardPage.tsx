@@ -43,11 +43,12 @@ import { db } from '@/db';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
-import { DatePicker } from '@/components/ui/DatePicker';
 import { Dialog } from '@/components/ui/Dialog';
 import { Money } from '@/components/ui/Money';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { StatCard, StatGrid } from '@/components/ui/StatCard';
 import { Switch } from '@/components/ui/Switch';
+import { PeriodFilter } from '@/features/finance-shared/PeriodFilter';
 import { FinanceIcon } from '@/features/finance-shared/FinanceVisuals';
 import { TransactionEditor } from '@/features/transactions/TransactionEditor';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -186,32 +187,6 @@ function tooltipStyles() {
   };
 }
 
-interface PeriodPillProps {
-  value: PeriodKey;
-  current: PeriodKey;
-  label: string;
-  onSelect: (period: PeriodKey) => void;
-}
-
-function PeriodPill({ value, current, label, onSelect }: PeriodPillProps) {
-  const active = value === current;
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={() => onSelect(value)}
-      className={cn(
-        'inline-flex min-h-11 items-center justify-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
-        active
-          ? 'bg-white text-brand-800 shadow-sm dark:bg-slate-800 dark:text-brand-200'
-          : 'text-content-muted hover:text-content',
-      )}
-    >
-      {label}
-    </button>
-  );
-}
-
 export default function DashboardPage() {
   const { t } = useTranslation();
   useDocumentTitle(t('navigation.dashboard'));
@@ -287,11 +262,10 @@ export default function DashboardPage() {
     () =>
       resolvePeriodRange(period, {
         today,
-        firstDayOfWeek: settings?.firstDayOfWeek ?? 1,
         customStart,
         customEnd,
       }),
-    [customEnd, customStart, period, settings?.firstDayOfWeek, today],
+    [customEnd, customStart, period, today],
   );
 
   const digits = getCurrencyFractionDigits(money.displayCurrency);
@@ -387,9 +361,24 @@ export default function DashboardPage() {
         const ratio = budget.amountMinor > 0 ? spentMinor / budget.amountMinor : 0;
         return { budget, spentMinor, ratio };
       })
-      .sort((a, b) => b.ratio - a.ratio)
-      .slice(0, 3);
+      .sort((a, b) => b.ratio - a.ratio);
   }, [data, money.baseCurrency, money.rates, todayKey]);
+
+  const budgetOverview = useMemo(() => {
+    let budgetedMinor = 0;
+    let spentMinor = 0;
+    let overCount = 0;
+    for (const item of budgetStatus) {
+      budgetedMinor += toDisplay(item.budget.amountMinor, item.budget.currency);
+      spentMinor += toDisplay(item.spentMinor, item.budget.currency);
+      if (item.ratio >= 1) overCount += 1;
+    }
+    return {
+      count: budgetStatus.length,
+      overCount,
+      percent: budgetedMinor > 0 ? Math.round((spentMinor / budgetedMinor) * 100) : 0,
+    };
+  }, [budgetStatus, toDisplay]);
 
   const upcoming = useMemo(() => {
     if (!data) return [];
@@ -615,48 +604,26 @@ export default function DashboardPage() {
               {t(greetingKey(hour), { name: greetingName })}
             </h1>
             <p className="mt-2 text-sm text-content-muted">{t('dashboard.greetingSubtitle')}</p>
+            {period === 'custom' && (
+              <p className="mt-1 text-xs font-medium text-content-muted">
+                {money.formatDate(customStart)} – {money.formatDate(customEnd)}
+              </p>
+            )}
           </div>
-          <div>
-            <span className="sr-only">{t('dashboard.periodLabel')}</span>
-            <div
-              role="group"
-              aria-label={t('dashboard.periodLabel')}
-              className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line bg-surface-muted p-1"
-            >
-              {(['today', 'week', 'month', 'year', 'custom'] as const).map((key) => (
-                <PeriodPill
-                  key={key}
-                  value={key}
-                  current={period}
-                  label={t(`dashboard.periods.${key}`)}
-                  onSelect={setPeriod}
-                />
-              ))}
-            </div>
+          <div className="w-full min-w-0 lg:max-w-sm">
+            <PeriodFilter
+              value={period}
+              onChange={setPeriod}
+              customStart={customStart}
+              customEnd={customEnd}
+              onCustomRangeChange={(start, end) => {
+                setCustomStart(start);
+                setCustomEnd(end);
+              }}
+            />
           </div>
         </header>
       </Reveal>
-
-      {period === 'custom' && (
-        <Reveal delay={0.04}>
-          <div className="mt-4 grid gap-3 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-2 lg:max-w-xl">
-            <DatePicker
-              id="dashboard-custom-start"
-              label={t('dashboard.customStart')}
-              value={customStart}
-              max={customEnd}
-              onChange={(event) => setCustomStart(event.target.value)}
-            />
-            <DatePicker
-              id="dashboard-custom-end"
-              label={t('dashboard.customEnd')}
-              value={customEnd}
-              min={customStart}
-              onChange={(event) => setCustomEnd(event.target.value)}
-            />
-          </div>
-        </Reveal>
-      )}
 
       <Reveal delay={0.08}>
         <section
@@ -711,13 +678,14 @@ export default function DashboardPage() {
                     <Money amountMinor={totals.incomeMinor} animate={!reduceMotion} />,
                   )}
                 </p>
-                {period !== 'custom' && (
-                  <p className="mt-1 text-xs text-white/80">
-                    {incomeChange == null
-                      ? t('dashboard.noComparison')
-                      : `${incomeChange >= 0 ? '+' : ''}${money.formatNumber(incomeChange, 1)}% ${t('dashboard.vsPrevious')}`}
-                  </p>
-                )}
+                <p
+                  className="mt-1 text-xs text-white/80"
+                  aria-label={incomeChange == null ? t('dashboard.noComparison') : undefined}
+                >
+                  {incomeChange == null
+                    ? '–'
+                    : `${incomeChange >= 0 ? '+' : ''}${money.formatNumber(incomeChange, 1)}%`}
+                </p>
               </div>
               <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-white/85">
@@ -730,147 +698,98 @@ export default function DashboardPage() {
                     <Money amountMinor={totals.expenseMinor} animate={!reduceMotion} />,
                   )}
                 </p>
-                {period !== 'custom' && (
-                  <p className="mt-1 text-xs text-white/80">
-                    {expenseChange == null
-                      ? t('dashboard.noComparison')
-                      : `${expenseChange >= 0 ? '+' : ''}${money.formatNumber(expenseChange, 1)}% ${t('dashboard.vsPrevious')}`}
-                  </p>
-                )}
+                <p
+                  className="mt-1 text-xs text-white/80"
+                  aria-label={expenseChange == null ? t('dashboard.noComparison') : undefined}
+                >
+                  {expenseChange == null
+                    ? '–'
+                    : `${expenseChange >= 0 ? '+' : ''}${money.formatNumber(expenseChange, 1)}%`}
+                </p>
               </div>
             </div>
           </div>
         </section>
       </Reveal>
 
-      <section
-        className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-        aria-label={t('dashboard.eyebrow')}
-      >
-        <Reveal delay={0.12}>
-          <Card className="h-full">
-            <CardContent className="flex h-full flex-col gap-3 p-5">
-              <div className="flex items-center justify-between">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                  <PiggyBank className="h-5 w-5" aria-hidden="true" />
-                </span>
-                {period !== 'custom' &&
-                  (netChange != null ? (
+      <Reveal delay={0.12}>
+        <StatGrid className="mt-6" label={t('dashboard.eyebrow')}>
+          <StatCard
+            label={t('dashboard.cards.netCashflow')}
+            icon={PiggyBank}
+            tone="brand"
+            value={<Money amountMinor={netCashflow} animate={!reduceMotion} />}
+            hint={t('dashboard.cards.netCashflowHint')}
+            info={t('dashboard.cards.netCashflowInfo')}
+            masked={!balanceVisible}
+            maskedLabel={t('common.hiddenValue')}
+            {...(period !== 'custom' && netChange != null
+              ? {
+                  delta: (
                     <Badge variant={netChange >= 0 ? 'success' : 'danger'} size="sm">
                       {netChange >= 0 ? '+' : ''}
                       {money.formatNumber(netChange, 1)}%
                     </Badge>
-                  ) : (
-                    <span className="text-sm font-semibold text-content-muted" aria-hidden="true">
-                      –
-                    </span>
-                  ))}
-              </div>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                  {t('dashboard.cards.netCashflow')}
-                </p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-content">
-                  {maskAmount(
-                    balanceVisible,
-                    <Money amountMinor={netCashflow} animate={!reduceMotion} />,
-                  )}
-                </p>
-                <p className="mt-1 text-xs text-content-muted">
-                  {t('dashboard.cards.netCashflowHint')}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </Reveal>
-
-        <Reveal delay={0.14}>
-          <Card className="h-full">
-            <CardContent className="flex h-full flex-col gap-3 p-5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                <WalletIcon className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                  {t('dashboard.cards.netWorth')}
-                </p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-content">
-                  {maskAmount(
-                    balanceVisible,
-                    <Money amountMinor={netWorth} animate={!reduceMotion} />,
-                  )}
-                </p>
-                <p className="mt-1 text-xs text-content-muted">
-                  {t('dashboard.cards.netWorthHint')}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </Reveal>
-
-        <Reveal delay={0.16}>
-          <Card className="h-full">
-            <CardContent className="flex h-full flex-col gap-3 p-5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-income-50 text-income-700 dark:bg-income-500/10 dark:text-income-300">
-                <HandCoins className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                  {t('dashboard.cards.receivables')}
-                </p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-content">
-                  <Money amountMinor={debtSummary.receivableMinor} animate={!reduceMotion} />
-                </p>
-                <p className="mt-1 text-xs text-content-muted">
-                  {t('dashboard.cards.receivablesHint', { count: debtSummary.receivableCount })}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </Reveal>
-
-        <Reveal delay={0.2}>
-          <Card className="h-full">
-            <CardContent className="flex h-full flex-col gap-3 p-5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-expense-50 text-expense-700 dark:bg-expense-500/10 dark:text-expense-300">
-                <ArrowUpRight className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                  {t('dashboard.cards.payables')}
-                </p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-content">
-                  <Money amountMinor={debtSummary.payableMinor} animate={!reduceMotion} />
-                </p>
-                <p className="mt-1 text-xs text-content-muted">
-                  {t('dashboard.cards.payablesHint', { count: debtSummary.payableCount })}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </Reveal>
-
-        <Reveal delay={0.24}>
-          <Card className="h-full">
-            <CardContent className="flex h-full flex-col gap-3 p-5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-                <Store className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                  {t('dashboard.cards.businessProfit')}
-                </p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-content">
-                  <Money amountMinor={businessProfit} animate={!reduceMotion} />
-                </p>
-                <p className="mt-1 text-xs text-content-muted">
-                  {t('dashboard.cards.businessProfitHint')}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </Reveal>
-      </section>
+                  ),
+                }
+              : {})}
+          />
+          <StatCard
+            label={t('dashboard.cards.netWorth')}
+            icon={WalletIcon}
+            tone="emerald"
+            value={<Money amountMinor={netWorth} animate={!reduceMotion} />}
+            hint={t('dashboard.cards.netWorthHint')}
+            info={t('dashboard.cards.netWorthInfo')}
+            masked={!balanceVisible}
+            maskedLabel={t('common.hiddenValue')}
+          />
+          <StatCard
+            label={t('dashboard.cards.receivables')}
+            icon={HandCoins}
+            tone="income"
+            value={<Money amountMinor={debtSummary.receivableMinor} animate={!reduceMotion} />}
+            hint={t('dashboard.cards.receivablesHint', { count: debtSummary.receivableCount })}
+            info={t('dashboard.cards.receivablesInfo')}
+            masked={!balanceVisible}
+            maskedLabel={t('common.hiddenValue')}
+          />
+          <StatCard
+            label={t('dashboard.cards.payables')}
+            icon={ArrowUpRight}
+            tone="expense"
+            value={<Money amountMinor={debtSummary.payableMinor} animate={!reduceMotion} />}
+            hint={t('dashboard.cards.payablesHint', { count: debtSummary.payableCount })}
+            info={t('dashboard.cards.payablesInfo')}
+            masked={!balanceVisible}
+            maskedLabel={t('common.hiddenValue')}
+          />
+          <StatCard
+            label={t('dashboard.cards.businessProfit')}
+            icon={Store}
+            tone="amber"
+            value={<Money amountMinor={businessProfit} animate={!reduceMotion} />}
+            hint={t('dashboard.cards.businessProfitHint')}
+            info={t('dashboard.cards.businessProfitInfo')}
+            masked={!balanceVisible}
+            maskedLabel={t('common.hiddenValue')}
+          />
+          <StatCard
+            label={t('dashboard.cards.budgetStatus')}
+            icon={Target}
+            tone="sky"
+            value={`${budgetOverview.percent}%`}
+            hint={
+              budgetOverview.overCount > 0
+                ? t('dashboard.cards.budgetStatusOver', { count: budgetOverview.overCount })
+                : budgetOverview.count > 0
+                  ? t('dashboard.cards.budgetStatusHint', { count: budgetOverview.count })
+                  : t('dashboard.cards.budgetStatusEmpty')
+            }
+            info={t('dashboard.cards.budgetStatusInfo')}
+          />
+        </StatGrid>
+      </Reveal>
 
       <Reveal delay={0.28}>
         <Card className="mt-6">
@@ -1213,7 +1132,7 @@ export default function DashboardPage() {
                   {t('dashboard.budget.empty')}
                 </p>
               ) : (
-                budgetStatus.map(({ budget, ratio }) => {
+                budgetStatus.slice(0, 3).map(({ budget, ratio }) => {
                   const percent = Math.round(ratio * 100);
                   const near = ratio >= 0.85 && ratio < 1;
                   const over = ratio >= 1;

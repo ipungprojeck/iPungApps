@@ -6,6 +6,7 @@ import {
   Archive,
   ChartPie,
   Pencil,
+  PiggyBank,
   Plus,
   RotateCcw,
   TriangleAlert,
@@ -19,6 +20,7 @@ import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
+import { StatCard, StatGrid } from '@/components/ui/StatCard';
 import { Tabs } from '@/components/ui/Tabs';
 import { db } from '@/db';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -115,6 +117,31 @@ export default function BudgetsPage({ embedded = false }: { embedded?: boolean }
     [data?.budgets],
   );
   const filtered = filter === 'active' ? activeBudgets : archivedBudgets;
+
+  const summary = useMemo(() => {
+    const transactions = data?.transactions ?? [];
+    const wallets = data?.wallets ?? [];
+    let spent = 0;
+    let budgeted = 0;
+    let attention = 0;
+    let over = 0;
+    for (const budget of activeBudgets) {
+      const spentMinor = calculateBudgetSpentMinor(budget, transactions, wallets, {
+        baseCurrency: money.baseCurrency,
+        rates: money.rates,
+      });
+      spent += money.convert(spentMinor, budget.currency) ?? 0;
+      budgeted += money.convert(budget.amountMinor, budget.currency) ?? 0;
+      const ratio = budget.amountMinor > 0 ? spentMinor / budget.amountMinor : 0;
+      if (ratio >= 1) {
+        attention += 1;
+        over += 1;
+      } else if (ratio >= 0.8) {
+        attention += 1;
+      }
+    }
+    return { spent, remaining: budgeted - spent, attention, over, count: activeBudgets.length };
+  }, [activeBudgets, data?.transactions, data?.wallets, money]);
   const selected = data?.budgets.find((budget) => budget.id === editor.id);
 
   const setArchived = async (budget: Budget, isArchived: boolean) => {
@@ -309,6 +336,49 @@ export default function BudgetsPage({ embedded = false }: { embedded?: boolean }
           </Button>
         }
       >
+        <StatGrid className="mb-4">
+          <StatCard
+            label={t('budgets.summary.active')}
+            icon={ChartPie}
+            tone="brand"
+            value={String(summary.count)}
+            hint={t('budgets.summary.activeHint')}
+            info={t('budgets.summary.activeInfo')}
+          />
+          <StatCard
+            label={t('budgets.summary.spent')}
+            icon={WalletIcon}
+            tone="sky"
+            value={<Money amountMinor={summary.spent} />}
+            hint={t('budgets.summary.spentHint')}
+            info={t('budgets.summary.spentInfo')}
+          />
+          <StatCard
+            label={t('budgets.summary.remaining')}
+            icon={PiggyBank}
+            tone="emerald"
+            value={<Money amountMinor={summary.remaining} />}
+            hint={t('budgets.summary.remainingHint')}
+            info={t('budgets.summary.remainingInfo')}
+          />
+          <StatCard
+            label={t('budgets.summary.attention')}
+            icon={TriangleAlert}
+            tone={summary.over > 0 ? 'danger' : 'warning'}
+            alert={summary.over > 0}
+            value={String(summary.attention)}
+            hint={t(
+              summary.over > 0
+                ? 'budgets.summary.attentionOver'
+                : summary.attention > 0
+                  ? 'budgets.summary.attentionHint'
+                  : 'budgets.summary.attentionEmpty',
+              { count: summary.over > 0 ? summary.over : summary.attention },
+            )}
+            info={t('budgets.summary.attentionInfo')}
+          />
+        </StatGrid>
+
         <Tabs<BudgetFilter>
           value={filter}
           onChange={setFilter}

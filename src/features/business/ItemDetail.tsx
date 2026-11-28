@@ -179,7 +179,21 @@ export function ItemDetail({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-content-muted">
-              {item.platform}
+              {item.platform || t('business.itemDetail.noPlatform')}
+            </p>
+            <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-content-muted">
+              {!vaultKey ? (
+                <>
+                  <LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t('business.itemDetail.vaultLockedLabel')}</span>
+                </>
+              ) : credentialPending || credential.status === 'loading' ? (
+                <span className="truncate">{t('common.loading')}</span>
+              ) : credential.payload?.email ? (
+                <span className="truncate">{credential.payload.email}</span>
+              ) : (
+                <span>{t('business.itemDetail.noEmail')}</span>
+              )}
             </p>
             <p className="mt-0.5 text-sm text-content-muted">
               {item.supplier || t('business.itemDetail.noSupplier')}

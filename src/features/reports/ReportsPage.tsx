@@ -12,7 +12,6 @@ import {
   TrendingDown,
   TrendingUp,
   Wallet as WalletIcon,
-  type LucideIcon,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useTranslation } from 'react-i18next';
@@ -21,11 +20,12 @@ import { db } from '@/db';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
-import { DatePicker } from '@/components/ui/DatePicker';
+import { StatCard, StatGrid } from '@/components/ui/StatCard';
 import { Money } from '@/components/ui/Money';
 import { Select } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Tabs, type TabItem } from '@/components/ui/Tabs';
+import { PeriodFilter } from '@/features/finance-shared/PeriodFilter';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useMoney } from '@/hooks/useMoney';
 import { isCashflowTransaction, isPostedTransaction } from '@/lib/balances';
@@ -71,84 +71,6 @@ type ReportTab = 'summary' | 'cashflow' | 'categories' | 'debts' | 'business';
 type ExportKind = 'csv' | 'xlsx' | 'pdf';
 type CategoryKind = 'expense' | 'income';
 
-const periodOrder: readonly PeriodKey[] = ['today', 'week', 'month', 'year', 'custom'];
-
-function PeriodPill({
-  value,
-  current,
-  label,
-  onSelect,
-}: {
-  value: PeriodKey;
-  current: PeriodKey;
-  label: string;
-  onSelect: (period: PeriodKey) => void;
-}) {
-  const active = value === current;
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={() => onSelect(value)}
-      className={cn(
-        'inline-flex min-h-11 items-center justify-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
-        active
-          ? 'bg-white text-brand-800 shadow-sm dark:bg-slate-800 dark:text-brand-200'
-          : 'text-content-muted hover:text-content',
-      )}
-    >
-      {label}
-    </button>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  delta,
-  tone = 'brand',
-}: {
-  label: string;
-  value: ReactNode;
-  hint?: string;
-  icon: LucideIcon;
-  delta?: ReactNode;
-  tone?: 'brand' | 'income' | 'expense' | 'amber';
-}) {
-  const toneClasses = {
-    brand: 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',
-    income: 'bg-income-50 text-income-700 dark:bg-income-500/10 dark:text-income-300',
-    expense: 'bg-expense-50 text-expense-700 dark:bg-expense-500/10 dark:text-expense-300',
-    amber: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
-  } as const;
-  return (
-    <Card className="h-full">
-      <CardContent className="flex h-full flex-col gap-3 p-5">
-        <div className="flex items-center justify-between gap-2">
-          <span
-            className={cn(
-              'flex h-10 w-10 items-center justify-center rounded-xl',
-              toneClasses[tone],
-            )}
-          >
-            <Icon className="h-5 w-5" aria-hidden="true" />
-          </span>
-          {delta}
-        </div>
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-            {label}
-          </p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-content">{value}</p>
-          {hint && <p className="mt-1 text-xs text-content-muted">{hint}</p>}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 function DeltaBadge({
   current,
   previous,
@@ -159,28 +81,40 @@ function DeltaBadge({
   positiveIsGood?: boolean;
 }) {
   const { t } = useTranslation();
-  if (current === 0 && previous === 0) {
-    return <span className="text-xs text-content-muted">{t('reports.comparison.noData')}</span>;
-  }
-  const change = percentChange(current, previous);
+  const change = current === 0 && previous === 0 ? null : percentChange(current, previous);
   if (change == null) {
-    return <span className="text-xs text-content-muted">{t('reports.comparison.noData')}</span>;
+    return (
+      <span
+        className="text-[11px] font-semibold text-content-muted"
+        aria-label={t('reports.comparison.noData')}
+      >
+        –
+      </span>
+    );
   }
+  const label =
+    change === 0
+      ? t('reports.comparison.same')
+      : t(change > 0 ? 'reports.comparison.increase' : 'reports.comparison.decrease', {
+          value: Math.abs(change),
+        });
   if (change === 0) {
     return (
-      <Badge variant="neutral" size="sm">
-        {t('reports.comparison.same')}
-      </Badge>
+      <span title={label} className="text-[11px] font-semibold tabular-nums text-content-muted">
+        0%
+      </span>
     );
   }
   const positive = change > 0;
   const good = positiveIsGood ? positive : !positive;
+  const magnitude = Math.abs(change);
+  const rounded = magnitude >= 10 ? String(Math.round(magnitude)) : magnitude.toFixed(1);
   return (
-    <Badge variant={good ? 'success' : 'danger'} size="sm">
-      {t(positive ? 'reports.comparison.increase' : 'reports.comparison.decrease', {
-        value: Math.abs(change),
-      })}
-    </Badge>
+    <span title={label}>
+      <Badge variant={good ? 'success' : 'danger'} size="sm">
+        {`${positive ? '+' : '-'}${rounded}%`}
+      </Badge>
+    </span>
   );
 }
 
@@ -261,11 +195,10 @@ export default function ReportsPage() {
     () =>
       resolvePeriodRange(period, {
         today,
-        firstDayOfWeek: settings?.firstDayOfWeek ?? 1,
         customStart,
         customEnd,
       }),
-    [customEnd, customStart, period, settings?.firstDayOfWeek, today],
+    [customEnd, customStart, period, today],
   );
 
   const toDisplay = useCallback(
@@ -665,7 +598,7 @@ export default function ReportsPage() {
       icon: BarChart3,
       content: (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatGrid>
             <StatCard
               label={t('reports.summary.totalProfit')}
               value={<Money amountMinor={totalProfit} animate={false} />}
@@ -696,9 +629,9 @@ export default function ReportsPage() {
               icon={TrendingDown}
               delta={deltaFor(totals.netMinor, previousTotals.netMinor)}
             />
-          </div>
+          </StatGrid>
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <StatGrid>
             <StatCard
               label={t('reports.summary.income')}
               value={<Money amountMinor={totals.incomeMinor} animate={false} />}
@@ -719,7 +652,7 @@ export default function ReportsPage() {
               hint={t('reports.cashflow.transactions', { count: entries.length })}
               icon={Percent}
             />
-          </div>
+          </StatGrid>
         </div>
       ),
     },
@@ -729,7 +662,7 @@ export default function ReportsPage() {
       icon: TrendingUp,
       content: (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <StatGrid>
             <StatCard
               label={t('reports.cashflow.income')}
               value={<Money amountMinor={totals.incomeMinor} animate={false} />}
@@ -751,7 +684,7 @@ export default function ReportsPage() {
               icon={WalletIcon}
               delta={deltaFor(totals.netMinor, previousTotals.netMinor)}
             />
-          </div>
+          </StatGrid>
           <Card>
             <CardHeader>
               <CardTitle>{t('reports.cashflow.title')}</CardTitle>
@@ -889,7 +822,7 @@ export default function ReportsPage() {
       icon: HandCoins,
       content: (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatGrid>
             <StatCard
               label={t('reports.debts.outstanding')}
               value={<Money amountMinor={debtTotals.outstanding} animate={false} />}
@@ -913,7 +846,7 @@ export default function ReportsPage() {
               icon={TrendingUp}
               tone="income"
             />
-          </div>
+          </StatGrid>
           <Card>
             <CardHeader>
               <CardTitle>{t('reports.debts.title')}</CardTitle>
@@ -1006,7 +939,7 @@ export default function ReportsPage() {
       icon: Store,
       content: (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatGrid>
             <StatCard
               label={t('reports.business.revenue')}
               value={<Money amountMinor={businessTotals.revenueMinor} animate={false} />}
@@ -1031,7 +964,7 @@ export default function ReportsPage() {
               value={money.formatNumber(salesRows.length, 0)}
               icon={BarChart3}
             />
-          </div>
+          </StatGrid>
           <Card>
             <CardHeader>
               <CardTitle>{t('reports.business.title')}</CardTitle>
@@ -1174,45 +1107,22 @@ export default function ReportsPage() {
 
       <section className="print-hide mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-col gap-4">
-          <div>
+          <div className="max-w-xl">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-content-muted">
               {t('reports.filters.period')}
             </p>
-            <div
-              role="group"
-              aria-label={t('reports.filters.period')}
-              className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line bg-surface-muted p-1"
-            >
-              {periodOrder.map((key) => (
-                <PeriodPill
-                  key={key}
-                  value={key}
-                  current={period}
-                  label={t(`reports.periods.${key}`)}
-                  onSelect={setPeriod}
-                />
-              ))}
-            </div>
+            <PeriodFilter
+              value={period}
+              onChange={setPeriod}
+              customStart={customStart}
+              customEnd={customEnd}
+              onCustomRangeChange={(nextStart, nextEnd) => {
+                setCustomStart(nextStart);
+                setCustomEnd(nextEnd);
+              }}
+            />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {period === 'custom' && (
-              <>
-                <DatePicker
-                  id="reports-start"
-                  label={t('reports.filters.start')}
-                  value={customStart}
-                  max={customEnd}
-                  onChange={(event) => setCustomStart(event.target.value)}
-                />
-                <DatePicker
-                  id="reports-end"
-                  label={t('reports.filters.end')}
-                  value={customEnd}
-                  min={customStart}
-                  onChange={(event) => setCustomEnd(event.target.value)}
-                />
-              </>
-            )}
+          <div className="grid gap-3 sm:grid-cols-2">
             <Select
               id="reports-wallet"
               label={t('reports.filters.wallet')}

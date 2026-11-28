@@ -9,9 +9,11 @@ import {
   deleteCredential,
   loadCredential,
   saveCredential,
+  saveCredentialWithKey,
   unlockVault,
 } from '@/lib/vault-service';
 import { deriveVaultKey, VAULT_ITERATIONS } from '@/lib/vault-crypto';
+import type { CredentialPayload } from '@/types';
 
 const userId = 'user-vault';
 
@@ -107,5 +109,86 @@ describe('vault service', () => {
       .filter((row) => !row.deletedAt)
       .toArray();
     expect(rows).toHaveLength(0);
+  });
+
+  it('round-trips the account email/password field through the vault only', async () => {
+    const key = await createVault(userId, 'correct-pin-1');
+    const item = await createBusinessItem(userId, {
+      name: 'Netflix Premium',
+      buyPriceMinor: 40_000,
+      plannedSellPriceMinor: 65_000,
+      currency: 'IDR',
+      buyDate: '2026-11-22',
+      status: 'in_stock',
+    });
+    const payload: CredentialPayload = {
+      ...createEmptyCredentialPayload(),
+      email: 'buyer-account@example.com',
+      password: 'Rahasia#2026',
+    };
+
+    await saveCredentialWithKey(userId, item.id, payload, key);
+
+    const stored = await loadCredential(userId, item.id, key);
+    expect(stored?.email).toBe('buyer-account@example.com');
+    expect(stored?.password).toBe('Rahasia#2026');
+
+    const itemRow = JSON.stringify(await db.businessItems.get(item.id));
+    expect(itemRow).not.toContain('buyer-account@example.com');
+    expect(itemRow).not.toContain('Rahasia#2026');
+
+    const credentialRows = JSON.stringify(await db.accountCredentials.toArray());
+    expect(credentialRows).not.toContain('buyer-account@example.com');
+    expect(credentialRows).not.toContain('Rahasia#2026');
+  });
+
+  it('rejects credential saves while locked and preserves the stored secret until unlocked', async () => {
+    const key = await createVault(userId, 'correct-pin-1');
+    const item = await createBusinessItem(userId, {
+      name: 'Spotify Duo',
+      buyPriceMinor: 25_000,
+      plannedSellPriceMinor: 45_000,
+      currency: 'IDR',
+      buyDate: '2026-11-23',
+      status: 'in_stock',
+    });
+    await saveCredentialWithKey(
+      userId,
+      item.id,
+      { ...createEmptyCredentialPayload(), email: 'duo@example.com', password: 'OldSecret#1' },
+      key,
+    );
+
+    const updated: CredentialPayload = {
+      ...createEmptyCredentialPayload(),
+      email: 'duo@example.com',
+      password: 'NewSecret#2',
+    };
+    await expect(saveCredentialWithKey(userId, item.id, updated, null)).rejects.toMatchObject({
+      code: 'VAULT_LOCKED',
+    });
+    await expect(loadCredential(userId, item.id, key)).resolves.toMatchObject({
+      password: 'OldSecret#1',
+    });
+
+    await expect(
+      saveCredentialWithKey(userId, item.id, createEmptyCredentialPayload(), null),
+    ).resolves.toBeNull();
+    await expect(loadCredential(userId, item.id, key)).resolves.toMatchObject({
+      email: 'duo@example.com',
+      password: 'OldSecret#1',
+    });
+
+    const unlockedKey = await unlockVault(userId, 'correct-pin-1');
+    await expect(
+      saveCredentialWithKey(userId, item.id, updated, unlockedKey),
+    ).resolves.toMatchObject({ businessItemId: item.id });
+    await expect(loadCredential(userId, item.id, unlockedKey)).resolves.toMatchObject({
+      password: 'NewSecret#2',
+    });
+
+    await expect(unlockVault(userId, 'wrong-pin-9')).rejects.toMatchObject({
+      code: 'VAULT_PIN_INVALID',
+    });
   });
 });

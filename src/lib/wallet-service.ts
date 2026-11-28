@@ -83,3 +83,133 @@ export async function reorderWallet(
     await db.wallets.update(target.id, { sortOrder: current.sortOrder, updatedAt: timestamp });
   });
 }
+
+/**
+ * Merges `sourceId` into `targetId`: every record that references the source wallet is
+ * repointed to the target, the source opening balance is added to the target, and the
+ * source wallet is archived. Only same-currency wallets can be merged so wallet amounts
+ * stay valid without re-pricing history.
+ */
+export async function mergeWallets(
+  userId: string,
+  sourceId: string,
+  targetId: string,
+): Promise<void> {
+  if (sourceId === targetId) throw new FinanceError('SAME_WALLET');
+
+  await db.transaction(
+    'rw',
+    [
+      db.wallets,
+      db.transactions,
+      db.debts,
+      db.debtPayments,
+      db.budgets,
+      db.recurringTransactions,
+      db.savingsGoals,
+      db.businessSales,
+    ],
+    async () => {
+      const source = await db.wallets.get(sourceId);
+      const target = await db.wallets.get(targetId);
+      if (!source || source.userId !== userId || source.deletedAt) {
+        throw new FinanceError('WALLET_NOT_FOUND');
+      }
+      if (!target || target.userId !== userId || target.deletedAt) {
+        throw new FinanceError('WALLET_NOT_FOUND');
+      }
+      if (target.isArchived) throw new FinanceError('WALLET_ARCHIVED');
+      if (source.currency !== target.currency) {
+        throw new FinanceError('WALLET_MERGE_CURRENCY');
+      }
+
+      const timestamp = now();
+
+      await db.transactions
+        .where('walletId')
+        .equals(sourceId)
+        .modify((transaction) => {
+          transaction.walletId = targetId;
+          if (transaction.destinationWalletId === sourceId) {
+            transaction.destinationWalletId = targetId;
+          }
+          transaction.updatedAt = timestamp;
+        });
+      await db.transactions
+        .where('userId')
+        .equals(userId)
+        .filter((transaction) => transaction.destinationWalletId === sourceId)
+        .modify((transaction) => {
+          transaction.destinationWalletId = targetId;
+          transaction.updatedAt = timestamp;
+        });
+
+      await db.debts
+        .where('userId')
+        .equals(userId)
+        .filter((debt) => debt.walletId === sourceId)
+        .modify((debt) => {
+          debt.walletId = targetId;
+          debt.updatedAt = timestamp;
+        });
+      await db.debtPayments
+        .where('userId')
+        .equals(userId)
+        .filter((payment) => payment.walletId === sourceId)
+        .modify((payment) => {
+          payment.walletId = targetId;
+          payment.updatedAt = timestamp;
+        });
+      await db.budgets
+        .where('userId')
+        .equals(userId)
+        .filter((budget) => budget.walletId === sourceId)
+        .modify((budget) => {
+          budget.walletId = targetId;
+          budget.updatedAt = timestamp;
+        });
+      await db.recurringTransactions
+        .where('userId')
+        .equals(userId)
+        .filter((item) => item.walletId === sourceId)
+        .modify((item) => {
+          item.walletId = targetId;
+          item.updatedAt = timestamp;
+        });
+      await db.recurringTransactions
+        .where('userId')
+        .equals(userId)
+        .filter((item) => item.destinationWalletId === sourceId)
+        .modify((item) => {
+          item.destinationWalletId = targetId;
+          item.updatedAt = timestamp;
+        });
+      await db.savingsGoals
+        .where('userId')
+        .equals(userId)
+        .filter((goal) => goal.walletId === sourceId)
+        .modify((goal) => {
+          goal.walletId = targetId;
+          goal.updatedAt = timestamp;
+        });
+      await db.businessSales
+        .where('userId')
+        .equals(userId)
+        .filter((sale) => sale.walletId === sourceId)
+        .modify((sale) => {
+          sale.walletId = targetId;
+          sale.updatedAt = timestamp;
+        });
+
+      await db.wallets.update(targetId, {
+        openingBalanceMinor: target.openingBalanceMinor + source.openingBalanceMinor,
+        updatedAt: timestamp,
+      });
+      await db.wallets.update(sourceId, {
+        openingBalanceMinor: 0,
+        isArchived: true,
+        updatedAt: timestamp,
+      });
+    },
+  );
+}

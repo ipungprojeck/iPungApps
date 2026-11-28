@@ -24,7 +24,7 @@ import type {
 
 export interface BusinessItemInput {
   name: string;
-  platform: string;
+  platform?: string | undefined;
   supplier?: string | undefined;
   buyPriceMinor: number;
   plannedSellPriceMinor: number;
@@ -249,7 +249,7 @@ export async function createBusinessItem(
     id: crypto.randomUUID(),
     userId,
     name: input.name.trim(),
-    platform: input.platform.trim(),
+    platform: input.platform?.trim() ?? '',
     buyPriceMinor: input.buyPriceMinor,
     plannedSellPriceMinor: input.plannedSellPriceMinor,
     currency: input.currency,
@@ -288,7 +288,7 @@ export async function updateBusinessItem(
     const updated: BusinessItem = {
       ...existing,
       name: input.name.trim(),
-      platform: input.platform.trim(),
+      platform: input.platform?.trim() ?? '',
       buyPriceMinor: input.buyPriceMinor,
       plannedSellPriceMinor: input.plannedSellPriceMinor,
       currency: input.currency,

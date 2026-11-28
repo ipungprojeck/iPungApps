@@ -7,6 +7,7 @@ import {
   getRangeLengthDays,
   getTrailingMonthKeys,
   isDateKeyInRange,
+  normalizePeriodKey,
   resolvePeriodRange,
 } from './periods';
 
@@ -28,15 +29,12 @@ describe('resolvePeriodRange', () => {
     });
   });
 
-  it('honours the first day of week for week ranges', () => {
-    expect(resolvePeriodRange('week', { today, firstDayOfWeek: 1 })).toEqual({
-      start: '2026-11-23',
-      end: '2026-11-29',
-    });
-    expect(resolvePeriodRange('week', { today, firstDayOfWeek: 0 })).toEqual({
-      start: '2026-11-22',
-      end: '2026-11-28',
-    });
+  it('falls back to the month period for legacy or unknown values', () => {
+    expect(normalizePeriodKey('week')).toBe('month');
+    expect(normalizePeriodKey('quarter')).toBe('month');
+    expect(normalizePeriodKey(undefined)).toBe('month');
+    expect(normalizePeriodKey('year')).toBe('year');
+    expect(normalizePeriodKey('custom')).toBe('custom');
   });
 
   it('normalises reversed custom ranges and falls back for invalid dates', () => {

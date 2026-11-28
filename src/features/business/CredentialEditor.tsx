@@ -1,10 +1,9 @@
-import { Plus, Trash2, Wand2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Textarea } from '@/components/ui/Textarea';
-import { generatePassword } from '@/lib/password-generator';
 import type { CredentialPayload } from '@/types';
 
 interface CredentialEditorProps {
@@ -33,34 +32,6 @@ export function CredentialEditor({ value, onChange, disabled = false }: Credenti
     <div className="space-y-4">
       <p className="text-xs leading-5 text-content-muted">{t('business.credentials.hint')}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input
-          label={t('business.credentials.email')}
-          value={value.email}
-          onChange={(event) => update({ email: event.currentTarget.value })}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={disabled}
-        />
-        <div className="flex flex-col gap-1.5">
-          <PasswordInput
-            label={t('business.credentials.password')}
-            value={value.password}
-            onChange={(event) => update({ password: event.currentTarget.value })}
-            autoComplete="new-password"
-            disabled={disabled}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="self-start px-2 text-xs"
-            leftIcon={<Wand2 className="h-3.5 w-3.5" aria-hidden="true" />}
-            disabled={disabled}
-            onClick={() => update({ password: generatePassword() })}
-          >
-            {t('business.credentials.generate')}
-          </Button>
-        </div>
         <Input
           label={t('business.credentials.profileName')}
           value={value.profileName}

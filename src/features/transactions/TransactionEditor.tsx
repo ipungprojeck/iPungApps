@@ -113,6 +113,7 @@ export interface TransactionEditorProps {
   open: boolean;
   onClose: () => void;
   initialType?: EditableTransactionType | undefined;
+  initialWalletId?: string | undefined;
   transactionId?: string | undefined;
   transferGroupId?: string | undefined;
   onSaved?: (() => void) | undefined;
@@ -203,6 +204,7 @@ function ReceiptPreview({
 function TransactionForm({
   data,
   initialType,
+  initialWalletId,
   existing,
   transferGroupId,
   onClose,
@@ -211,6 +213,7 @@ function TransactionForm({
 }: {
   data: EditorData;
   initialType: EditableTransactionType;
+  initialWalletId?: string | undefined;
   existing?: Transaction | undefined;
   transferGroupId?: string | undefined;
   onClose: () => void;
@@ -226,7 +229,8 @@ function TransactionForm({
   const existingType: EditableTransactionType =
     existing && isEditableTransaction(existing) ? existing.type : initialType;
   const initialWallet =
-    activeWallets.find((wallet) => wallet.id === existing?.walletId) ?? activeWallets[0];
+    activeWallets.find((wallet) => wallet.id === (existing?.walletId ?? initialWalletId)) ??
+    activeWallets[0];
   const initialCategory =
     (data.categories.find((category) => category.id === existing?.categoryId) ??
     data.latest.find((transaction) => transaction.type === initialType && transaction.categoryId)
@@ -299,14 +303,14 @@ function TransactionForm({
     }
     return labels;
   }, [data.categories, t]);
-  const walletOptions = data.wallets
-    .filter(
-      (wallet) => !wallet.deletedAt && (!wallet.isArchived || wallet.id === existing?.walletId),
-    )
-    .map((wallet) => ({
-      value: wallet.id,
-      label: `${getDefaultLabel(wallet.name, t)} · ${wallet.currency}${wallet.isArchived ? ` (${t('wallets.archived')})` : ''}`,
-    }));
+  const selectableWallets = data.wallets.filter(
+    (wallet) => !wallet.deletedAt && (!wallet.isArchived || wallet.id === existing?.walletId),
+  );
+  const showWalletPicker = selectableWallets.length > 1;
+  const walletOptions = selectableWallets.map((wallet) => ({
+    value: wallet.id,
+    label: `${getDefaultLabel(wallet.name, t)} · ${wallet.currency}${wallet.isArchived ? ` (${t('wallets.archived')})` : ''}`,
+  }));
   const destinationOptions = activeWallets
     .filter((wallet) => wallet.id !== walletId)
     .map((wallet) => ({ value: wallet.id, label: getDefaultLabel(wallet.name, t) }));
@@ -459,25 +463,37 @@ function TransactionForm({
           {...(errors.occurredAt?.message ? { error: t(errors.occurredAt.message) } : {})}
           {...register('occurredAt')}
         />
-        <Select
-          id="transaction-wallet"
-          label={t(type === 'transfer' ? 'transactions.sourceWallet' : 'transactions.wallet')}
-          options={walletOptions}
-          placeholder={t('transactions.selectWallet')}
-          {...(errors.walletId?.message ? { error: t(errors.walletId.message) } : {})}
-          {...register('walletId')}
-          onChange={(event) => {
-            register('walletId').onChange(event);
-            const wallet = activeWallets.find((item) => item.id === event.target.value);
-            if (wallet) setValue('currency', resolveCurrency(wallet.currency, money.baseCurrency));
-            if (destinationWalletId === event.target.value) {
-              setValue(
-                'destinationWalletId',
-                activeWallets.find((item) => item.id !== event.target.value)?.id,
-              );
-            }
-          }}
-        />
+        {showWalletPicker ? (
+          <Select
+            id="transaction-wallet"
+            label={t(type === 'transfer' ? 'transactions.sourceWallet' : 'transactions.wallet')}
+            options={walletOptions}
+            placeholder={t('transactions.selectWallet')}
+            {...(errors.walletId?.message ? { error: t(errors.walletId.message) } : {})}
+            {...register('walletId')}
+            onChange={(event) => {
+              register('walletId').onChange(event);
+              const wallet = activeWallets.find((item) => item.id === event.target.value);
+              if (wallet)
+                setValue('currency', resolveCurrency(wallet.currency, money.baseCurrency));
+              if (destinationWalletId === event.target.value) {
+                setValue(
+                  'destinationWalletId',
+                  activeWallets.find((item) => item.id !== event.target.value)?.id,
+                );
+              }
+            }}
+          />
+        ) : (
+          <div className="min-w-0">
+            <p className="mb-1.5 text-xs font-semibold text-content-muted">
+              {t(type === 'transfer' ? 'transactions.sourceWallet' : 'transactions.wallet')}
+            </p>
+            <p className="flex min-h-11 items-center rounded-control border border-line bg-surface-muted px-3 text-sm font-medium text-content">
+              <span className="min-w-0 truncate">{walletOptions[0]?.label ?? '—'}</span>
+            </p>
+          </div>
+        )}
         {type === 'transfer' ? (
           <Select
             id="transaction-destination-wallet"
@@ -568,6 +584,7 @@ export function TransactionEditor({
   open,
   onClose,
   initialType = 'expense',
+  initialWalletId,
   transactionId,
   transferGroupId,
   onSaved,
@@ -643,6 +660,7 @@ export function TransactionEditor({
         data={data}
         key={data.existing?.id ?? `new-${initialType}`}
         initialType={initialType}
+        {...(initialWalletId ? { initialWalletId } : {})}
         {...(data.existing ? { existing: data.existing } : {})}
         {...((data.existing?.transferGroupId ?? transferGroupId)
           ? { transferGroupId: data.existing?.transferGroupId ?? transferGroupId }

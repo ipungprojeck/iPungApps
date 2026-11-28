@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { PiggyBank, Plus } from 'lucide-react';
+import { PiggyBank, Plus, Target, TrendingUp, Wallet as WalletIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Money } from '@/components/ui/Money';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { StatCard, StatGrid } from '@/components/ui/StatCard';
 import { Tabs } from '@/components/ui/Tabs';
 import { db } from '@/db';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useMoney } from '@/hooks/useMoney';
 import { calculateSavingsGoalCurrentMinor } from '@/lib/balances';
 import { getFinanceErrorMessage } from '@/lib/finance-errors';
 import { deleteGoalContribution, setSavingsGoalStatus } from '@/lib/savings-service';
@@ -34,6 +37,7 @@ type StatusAction = { kind: 'archive' | 'complete'; goal: SavingsGoal };
 export default function SavingsPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
+  const money = useMoney();
   const [filter, setFilter] = useState<GoalFilter>('active');
   const [editor, setEditor] = useState<{ open: boolean; id?: string }>({ open: false });
   const [contributionGoalId, setContributionGoalId] = useState<string>();
@@ -92,6 +96,18 @@ export default function SavingsPage({ embedded = false }: { embedded?: boolean }
     [data?.goals],
   );
   const filtered = (data?.goals ?? []).filter((goal) => goal.status === filter);
+  const summary = useMemo(() => {
+    const active = (data?.goals ?? []).filter((goal) => goal.status === 'active');
+    let target = 0;
+    let saved = 0;
+    for (const goal of active) {
+      target += money.convert(goal.targetAmountMinor, goal.currency) ?? 0;
+      const contributions = contributionsByGoal.get(goal.id) ?? [];
+      saved +=
+        money.convert(calculateSavingsGoalCurrentMinor(goal, contributions), goal.currency) ?? 0;
+    }
+    return { count: active.length, target, saved };
+  }, [contributionsByGoal, data?.goals, money]);
   const selected = data?.goals.find((goal) => goal.id === editor.id);
   const contributionGoal = data?.goals.find((goal) => goal.id === contributionGoalId);
 
@@ -167,6 +183,41 @@ export default function SavingsPage({ embedded = false }: { embedded?: boolean }
           </Button>
         }
       >
+        <StatGrid className="mb-4">
+          <StatCard
+            label={t('savings.summary.active')}
+            icon={PiggyBank}
+            tone="brand"
+            value={String(summary.count)}
+            hint={t('savings.summary.activeHint')}
+            info={t('savings.summary.activeInfo')}
+          />
+          <StatCard
+            label={t('savings.summary.completed')}
+            icon={TrendingUp}
+            tone="income"
+            value={String(counts.completed)}
+            hint={t('savings.summary.completedHint')}
+            info={t('savings.summary.completedInfo')}
+          />
+          <StatCard
+            label={t('savings.summary.target')}
+            icon={Target}
+            tone="sky"
+            value={<Money amountMinor={summary.target} />}
+            hint={t('savings.summary.targetHint')}
+            info={t('savings.summary.targetInfo')}
+          />
+          <StatCard
+            label={t('savings.summary.saved')}
+            icon={WalletIcon}
+            tone="emerald"
+            value={<Money amountMinor={summary.saved} />}
+            hint={t('savings.summary.savedHint')}
+            info={t('savings.summary.savedInfo')}
+          />
+        </StatGrid>
+
         <Tabs<GoalFilter>
           value={filter}
           onChange={setFilter}

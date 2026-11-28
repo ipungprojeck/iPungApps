@@ -177,6 +177,24 @@ export async function saveCredential(
   return row;
 }
 
+/**
+ * Saves credentials only while the vault key is available. With a locked vault
+ * (key === null) a non-empty payload is rejected instead of being persisted in
+ * the clear, and an empty payload leaves any stored credential untouched.
+ */
+export async function saveCredentialWithKey(
+  userId: string,
+  businessItemId: string,
+  payload: CredentialPayload,
+  key: CryptoKey | null,
+): Promise<AccountCredential | null> {
+  if (!normalizeCredentialPayload(payload)) {
+    return key ? saveCredential(userId, businessItemId, payload, key) : null;
+  }
+  if (!key) throw new FinanceError('VAULT_LOCKED');
+  return saveCredential(userId, businessItemId, payload, key);
+}
+
 export async function loadCredential(
   userId: string,
   businessItemId: string,

@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react';
-import { Dialog } from '@/components/ui/Dialog';
-import { Drawer } from '@/components/ui/Drawer';
-import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { ResponsiveDialog } from '@/components/ui/ResponsiveDialog';
 
 interface PlanningEditorProps {
   open: boolean;
@@ -22,33 +20,16 @@ export function PlanningEditor({
   footer,
   size = 'lg',
 }: PlanningEditorProps) {
-  const isDesktop = useMediaQuery('(min-width: 768px)');
-
-  if (isDesktop) {
-    return (
-      <Dialog
-        open={open}
-        onClose={onClose}
-        title={title}
-        description={description}
-        size={size}
-        footer={footer}
-      >
-        {children}
-      </Dialog>
-    );
-  }
-
   return (
-    <Drawer
+    <ResponsiveDialog
       open={open}
       onClose={onClose}
-      side="bottom"
       title={title}
       description={description}
       footer={footer}
+      size={size}
     >
       {children}
-    </Drawer>
+    </ResponsiveDialog>
   );
 }

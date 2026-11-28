@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   Eye,
+  LockKeyhole,
   Package,
   PackageCheck,
   Pencil,
@@ -31,13 +32,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Money } from '@/components/ui/Money';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Select } from '@/components/ui/Select';
+import { StatCard, StatGrid } from '@/components/ui/StatCard';
 import { Tabs } from '@/components/ui/Tabs';
 import { db } from '@/db';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -62,6 +64,7 @@ import { getCurrencyFractionDigits } from '@/lib/currency';
 import { downloadBlob, stringifyCsv, type CsvCell } from '@/lib/data-portability';
 import { getFinanceErrorMessage } from '@/lib/finance-errors';
 import { cn } from '@/lib/utils';
+import { loadCredential } from '@/lib/vault-service';
 import { useAuthStore } from '@/store/authStore';
 import { useVaultStore, VAULT_IDLE_LOCK_MS } from '@/store/vaultStore';
 import type {
@@ -134,56 +137,6 @@ const paymentVariant: Record<SalePaymentStatus, 'success' | 'warning' | 'info'> 
   pending: 'warning',
   partial: 'info',
 };
-
-function SummaryTile({
-  icon: Icon,
-  label,
-  value,
-  hint,
-  tone,
-  alert = false,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  hint: string;
-  tone: 'brand' | 'income' | 'warning' | 'danger' | 'neutral';
-  alert?: boolean;
-}) {
-  const toneStyles = {
-    brand: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300',
-    income: 'bg-income-50 text-income-700 dark:bg-income-500/10 dark:text-income-300',
-    warning: 'bg-warning-50 text-warning-700 dark:bg-warning-500/10 dark:text-warning-300',
-    danger: 'bg-expense-50 text-expense-700 dark:bg-expense-500/10 dark:text-expense-300',
-    neutral: 'bg-surface-muted text-content-muted',
-  } as const;
-  return (
-    <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
-      <div className="flex items-center justify-between gap-2">
-        <span
-          className={cn('flex h-9 w-9 items-center justify-center rounded-xl', toneStyles[tone])}
-        >
-          <Icon className="h-4 w-4" aria-hidden="true" />
-        </span>
-        {alert && (
-          <span className="relative flex h-2 w-2" aria-hidden="true">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-expense-400 opacity-75 motion-reduce:hidden" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-expense-500" />
-          </span>
-        )}
-      </div>
-      <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-content-subtle">
-        {label}
-      </p>
-      <p className="mt-0.5 truncate text-lg font-bold tabular-nums text-content" title={value}>
-        {value}
-      </p>
-      <p className="mt-0.5 truncate text-[11px] text-content-muted" title={hint}>
-        {hint}
-      </p>
-    </div>
-  );
-}
 
 function StatusBadge({ status }: { status: BusinessItemStatus }) {
   const { t } = useTranslation();
@@ -371,6 +324,34 @@ export default function BusinessPage() {
     () => new Map((data?.sales ?? []).map((sale) => [sale.id, sale])),
     [data?.sales],
   );
+  const credentials = data?.credentials;
+  const [emailByItemId, setEmailByItemId] = useState<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    let active = true;
+    const loadEmails = async () => {
+      if (!vaultKey || !user || !credentials) {
+        setEmailByItemId(new Map());
+        return;
+      }
+      const next = new Map<string, string>();
+      for (const row of credentials) {
+        try {
+          const payload = await loadCredential(user.id, row.businessItemId, vaultKey);
+          if (!active) return;
+          if (payload?.email) next.set(row.businessItemId, payload.email);
+        } catch {
+          // One undecryptable row must not hide the rest of the vault entries.
+        }
+      }
+      if (active) setEmailByItemId(next);
+    };
+    void loadEmails();
+    return () => {
+      active = false;
+    };
+  }, [vaultKey, user, credentials]);
+
   const adjustmentsBySale = useMemo(() => {
     const map = new Map<string, BusinessAdjustment[]>();
     for (const adjustment of data?.adjustments ?? []) {
@@ -456,11 +437,6 @@ export default function BusinessPage() {
     };
   }, [data?.items, data?.sales, adjustmentsBySale, debtPaidBySale, sumConverted]);
 
-  const formatTotal = (value: ConvertedTotal) => {
-    if (!value.hasData) return money.format(0, money.displayCurrency);
-    return value.missing ? '—' : money.format(value.total, money.displayCurrency);
-  };
-
   const platformOptions = useMemo(() => {
     const platforms = new Set((data?.items ?? []).map((item) => item.platform).filter(Boolean));
     return [...platforms].sort((left, right) => left.localeCompare(right));
@@ -490,6 +466,7 @@ export default function BusinessPage() {
         item.notes ?? '',
         sale?.buyerName ?? '',
         sale?.buyerContact ?? '',
+        vaultKey ? (emailByItemId.get(item.id) ?? '') : '',
       ]
         .join(' ')
         .toLocaleLowerCase();
@@ -504,6 +481,8 @@ export default function BusinessPage() {
     supplierFilter,
     fromDate,
     toDate,
+    emailByItemId,
+    vaultKey,
   ]);
 
   const filteredSales = useMemo(() => {
@@ -935,6 +914,7 @@ export default function BusinessPage() {
             <tbody className="divide-y divide-line">
               {filteredItems.map((item) => {
                 const sale = saleByItemId.get(item.id);
+                const itemEmail = emailByItemId.get(item.id);
                 const expiry = getExpiryAlert(item, today);
                 return (
                   <tr key={item.id} className="transition-colors hover:bg-surface-muted/40">
@@ -958,6 +938,20 @@ export default function BusinessPage() {
                           {item.platform}
                           {item.supplier ? ` · ${item.supplier}` : ''}
                           {sale ? ` · ${sale.buyerName}` : ''}
+                        </span>
+                        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-content-muted">
+                          {vaultKey ? (
+                            <span className="truncate">
+                              {itemEmail || t('business.itemDetail.noEmail')}
+                            </span>
+                          ) : (
+                            <>
+                              <LockKeyhole className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span className="truncate">
+                                {t('business.itemDetail.vaultLockedLabel')}
+                              </span>
+                            </>
+                          )}
                         </span>
                       </button>
                     </td>
@@ -1046,6 +1040,7 @@ export default function BusinessPage() {
         <PlanningCollection label={t('business.tabs.inventory')} className="grid gap-3 md:hidden">
           {filteredItems.map((item, index) => {
             const sale = saleByItemId.get(item.id);
+            const itemEmail = emailByItemId.get(item.id);
             const expiry = getExpiryAlert(item, today);
             return (
               <PlanningItem key={item.id} itemKey={item.id} index={index}>
@@ -1063,6 +1058,20 @@ export default function BusinessPage() {
                         onClick={() => setDetailItemId(item.id)}
                       >
                         <p className="truncate font-semibold text-content">{item.name}</p>
+                        <p className="flex min-w-0 items-center gap-1 truncate text-xs text-content-muted">
+                          {vaultKey ? (
+                            <span className="truncate">
+                              {itemEmail || t('business.itemDetail.noEmail')}
+                            </span>
+                          ) : (
+                            <>
+                              <LockKeyhole className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span className="truncate">
+                                {t('business.itemDetail.vaultLockedLabel')}
+                              </span>
+                            </>
+                          )}
+                        </p>
                         <p className="truncate text-xs text-content-muted">
                           {item.platform}
                           {item.supplier ? ` · ${item.supplier}` : ''}
@@ -1389,69 +1398,87 @@ export default function BusinessPage() {
     if (data === undefined) return null;
     return (
       <div className="space-y-5">
-        <section
-          aria-label={t('business.summary.title')}
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-        >
-          <SummaryTile
-            icon={Wallet}
+        <StatGrid label={t('business.summary.title')}>
+          <StatCard
             label={t('business.summary.capital')}
-            value={formatTotal(summary.capital)}
+            icon={Wallet}
+            tone="brand"
+            value={
+              summary.capital.missing ? (
+                '—'
+              ) : (
+                <Money amountMinor={summary.capital.hasData ? summary.capital.total : 0} />
+              )
+            }
             hint={t('business.summary.capitalHint')}
-            tone="brand"
           />
-          <SummaryTile
-            icon={TrendingUp}
+          <StatCard
             label={t('business.summary.revenue')}
-            value={formatTotal(summary.revenue)}
-            hint={t('business.summary.revenueHint')}
+            icon={TrendingUp}
             tone="income"
+            value={
+              summary.revenue.missing ? (
+                '—'
+              ) : (
+                <Money amountMinor={summary.revenue.hasData ? summary.revenue.total : 0} />
+              )
+            }
+            hint={t('business.summary.revenueHint')}
           />
-          <SummaryTile
-            icon={Percent}
+          <StatCard
             label={t('business.summary.profit')}
-            value={formatTotal(summary.realizedProfit)}
-            hint={t('business.summary.profitHint')}
-            tone="brand"
-          />
-          <SummaryTile
             icon={Percent}
+            tone="emerald"
+            value={
+              summary.realizedProfit.missing ? (
+                '—'
+              ) : (
+                <Money amountMinor={summary.realizedProfit.total} />
+              )
+            }
+            hint={t('business.summary.profitHint')}
+            info={t('business.summary.profitInfo')}
+          />
+          <StatCard
             label={t('business.summary.margin')}
+            icon={Percent}
+            tone="neutral"
             value={summary.margin == null ? '—' : `${summary.margin.toFixed(1)}%`}
             hint={t('business.summary.marginHint')}
-            tone="neutral"
+            info={t('business.summary.marginInfo')}
           />
-          <SummaryTile
-            icon={Package}
+          <StatCard
             label={t('business.summary.inStock')}
+            icon={Package}
+            tone="neutral"
             value={String(summary.inStockCount)}
             hint={t('business.summary.inStockHint')}
-            tone="neutral"
           />
-          <SummaryTile
-            icon={PackageCheck}
+          <StatCard
             label={t('business.summary.sold')}
+            icon={PackageCheck}
+            tone="income"
             value={String(summary.soldCount)}
             hint={t('business.summary.soldHint')}
-            tone="income"
           />
-          <SummaryTile
-            icon={CalendarClock}
+          <StatCard
             label={t('business.summary.pending')}
-            value={formatTotal(summary.pending)}
-            hint={t('business.summary.pendingHint', { count: summary.pendingCount })}
+            icon={CalendarClock}
             tone="warning"
             alert={summary.pendingCount > 0}
+            value={summary.pending.missing ? '—' : <Money amountMinor={summary.pending.total} />}
+            hint={t('business.summary.pendingHint', { count: summary.pendingCount })}
           />
-          <SummaryTile
-            icon={TriangleAlert}
+          <StatCard
             label={t('business.summary.alerts')}
-            value={String(alerts.length)}
-            hint={t('business.summary.alertsHint')}
+            icon={TriangleAlert}
             tone={alerts.length > 0 ? 'danger' : 'neutral'}
             alert={alerts.length > 0}
+            value={String(alerts.length)}
+            hint={t('business.summary.alertsHint')}
+            info={t('business.summary.alertsInfo')}
           />
-        </section>
+        </StatGrid>
 
         {alerts.length > 0 && (
           <section

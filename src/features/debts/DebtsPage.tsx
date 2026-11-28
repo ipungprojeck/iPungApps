@@ -13,12 +13,13 @@ import {
   WalletCards,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SearchInput } from '@/components/ui/SearchInput';
+import { Money } from '@/components/ui/Money';
 import { Select } from '@/components/ui/Select';
+import { StatCard, StatGrid } from '@/components/ui/StatCard';
 import { Tabs } from '@/components/ui/Tabs';
 import { db } from '@/db';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -33,7 +34,6 @@ import {
 import { deleteDebt } from '@/lib/debt-service';
 import { downloadDebtStatement } from '@/lib/debt-statement';
 import { getFinanceErrorMessage } from '@/lib/finance-errors';
-import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
 import type {
   CurrencyCode,
@@ -66,7 +66,6 @@ interface DebtsData {
 type DebtTab = 'receivable' | 'payable' | 'history';
 type StatusFilter = 'all' | DebtDisplayStatus;
 type DebtSort = 'dueSoonest' | 'newest' | 'amountDesc';
-type Tone = 'income' | 'expense' | 'brand' | 'warning' | 'danger';
 
 interface ConvertedTotal {
   total: number;
@@ -98,75 +97,6 @@ interface ReminderTarget {
   key: string;
   name: string;
   phone?: string;
-}
-
-const toneStyles: Record<Tone, { box: string; icon: string }> = {
-  income: {
-    box: 'bg-income-50 dark:bg-income-500/10',
-    icon: 'text-income-700 dark:text-income-300',
-  },
-  expense: {
-    box: 'bg-expense-50 dark:bg-expense-500/10',
-    icon: 'text-expense-700 dark:text-expense-300',
-  },
-  brand: {
-    box: 'bg-brand-50 dark:bg-brand-500/10',
-    icon: 'text-brand-600 dark:text-brand-300',
-  },
-  warning: {
-    box: 'bg-warning-50 dark:bg-warning-500/10',
-    icon: 'text-warning-700 dark:text-warning-300',
-  },
-  danger: {
-    box: 'bg-expense-50 dark:bg-expense-500/10',
-    icon: 'text-expense-700 dark:text-expense-300',
-  },
-};
-
-function SummaryTile({
-  icon: Icon,
-  label,
-  value,
-  hint,
-  tone,
-  alert = false,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  hint: string;
-  tone: Tone;
-  alert?: boolean;
-}) {
-  return (
-    <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
-      <div className="flex items-center justify-between gap-2">
-        <span
-          className={cn(
-            'flex h-9 w-9 items-center justify-center rounded-xl',
-            toneStyles[tone].box,
-          )}
-        >
-          <Icon className={cn('h-4 w-4', toneStyles[tone].icon)} aria-hidden="true" />
-        </span>
-        {alert && (
-          <span className="relative flex h-2 w-2" aria-hidden="true">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-expense-400 opacity-75 motion-reduce:hidden" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-expense-500" />
-          </span>
-        )}
-      </div>
-      <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-content-subtle">
-        {label}
-      </p>
-      <p className="mt-0.5 truncate text-lg font-bold tabular-nums text-content" title={value}>
-        {value}
-      </p>
-      <p className="mt-0.5 truncate text-[11px] text-content-muted" title={hint}>
-        {hint}
-      </p>
-    </div>
-  );
 }
 
 function debtContactKey(debt: Debt): string {
@@ -698,52 +628,80 @@ export default function DebtsPage() {
           <PlanningLoading label={t('common.loading')} />
         ) : (
           <div className="space-y-5">
-            <section
-              aria-label={t('debts.summary.receivable')}
-              className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
-            >
-              <SummaryTile
-                icon={ArrowDownLeft}
+            <StatGrid label={t('debts.summary.receivable')}>
+              <StatCard
                 label={t('debts.summary.receivable')}
-                value={formatTotal(summary.receivable)}
-                hint={t('debts.summary.receivableHint')}
+                icon={ArrowDownLeft}
                 tone="income"
+                value={
+                  summary.receivable.missing ? (
+                    '—'
+                  ) : (
+                    <Money
+                      amountMinor={summary.receivable.hasData ? summary.receivable.total : 0}
+                    />
+                  )
+                }
+                hint={t('debts.summary.receivableHint')}
+                info={t('debts.summary.receivableInfo')}
               />
-              <SummaryTile
-                icon={ArrowUpRight}
+              <StatCard
                 label={t('debts.summary.payable')}
-                value={formatTotal(summary.payable)}
-                hint={t('debts.summary.payableHint')}
+                icon={ArrowUpRight}
                 tone="expense"
+                value={
+                  summary.payable.missing ? (
+                    '—'
+                  ) : (
+                    <Money amountMinor={summary.payable.hasData ? summary.payable.total : 0} />
+                  )
+                }
+                hint={t('debts.summary.payableHint')}
+                info={t('debts.summary.payableInfo')}
               />
-              <SummaryTile
-                icon={TrendingUp}
+              <StatCard
                 label={t('debts.summary.expectedProfit')}
-                value={formatTotal(summary.expectedProfit)}
-                hint={t('debts.summary.expectedProfitHint')}
+                icon={TrendingUp}
                 tone="brand"
+                value={
+                  summary.expectedProfit.missing ? (
+                    '—'
+                  ) : (
+                    <Money amountMinor={summary.expectedProfit.total} />
+                  )
+                }
+                hint={t('debts.summary.expectedProfitHint')}
+                info={t('debts.summary.expectedProfitInfo')}
               />
-              <SummaryTile
-                icon={WalletCards}
+              <StatCard
                 label={t('debts.summary.realizedProfit')}
-                value={formatTotal(summary.realizedProfit)}
+                icon={WalletCards}
+                tone="amber"
+                value={
+                  summary.realizedProfit.missing ? (
+                    '—'
+                  ) : (
+                    <Money amountMinor={summary.realizedProfit.total} />
+                  )
+                }
                 hint={t('debts.summary.realizedProfitHint')}
-                tone="warning"
+                info={t('debts.summary.realizedProfitInfo')}
               />
-              <SummaryTile
-                icon={TriangleAlert}
+              <StatCard
                 label={t('debts.summary.overdue')}
+                icon={TriangleAlert}
+                tone="danger"
                 value={String(summary.overdueCount)}
+                alert={summary.overdueCount > 0}
                 hint={t(
                   summary.overdueCount > 0
                     ? 'debts.summary.overdueHint'
                     : 'debts.summary.overdueHintEmpty',
                   { count: summary.overdueCount },
                 )}
-                tone="danger"
-                alert={summary.overdueCount > 0}
+                info={t('debts.summary.overdueInfo')}
               />
-            </section>
+            </StatGrid>
 
             <div className="rounded-2xl border border-line bg-surface p-3 shadow-card">
               <div className="grid gap-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
