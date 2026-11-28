@@ -37,7 +37,7 @@ test('main user journey: register, transactions, backup restore, language, theme
   });
 
   await test.step('export a backup and restore it', async () => {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=data');
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download backup' }).click();
     const download = await downloadPromise;
@@ -57,7 +57,7 @@ test('main user journey: register, transactions, backup restore, language, theme
   });
 
   await test.step('reject an invalid backup file', async () => {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=data');
     await page.locator('input[type="file"][accept*="json"]').setInputFiles({
       name: 'invalid.json',
       mimeType: 'application/json',
@@ -70,11 +70,11 @@ test('main user journey: register, transactions, backup restore, language, theme
   });
 
   await test.step('language switch applies and persists', async () => {
-    await page.locator('header select').first().selectOption('id');
+    await setLanguage(page, 'id');
     await page.goto('/');
     await expect(page.getByText(/Total saldo/).first()).toBeVisible();
-    await expect(page.locator('header select').first()).toHaveValue('id');
-    await page.locator('header select').first().selectOption('en');
+    await setLanguage(page, 'en');
+    await page.goto('/');
     await expect(page.getByText('Total balance').first()).toBeVisible();
   });
 

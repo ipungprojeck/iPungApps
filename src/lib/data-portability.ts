@@ -151,6 +151,7 @@ function selectExportTransactions(
 
   for (const transaction of transactions) {
     if (!activeForUser(transaction, userId)) continue;
+    if (transaction.type === 'debt_out' || transaction.type === 'debt_in') continue;
     if (transaction.type !== 'transfer') {
       selected.push(transaction);
       continue;

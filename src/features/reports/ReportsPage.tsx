@@ -28,7 +28,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Tabs, type TabItem } from '@/components/ui/Tabs';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useMoney } from '@/hooks/useMoney';
-import { isPostedTransaction } from '@/lib/balances';
+import { isCashflowTransaction, isPostedTransaction } from '@/lib/balances';
 import {
   getSaleDisplayPaymentStatus,
   getSaleProfitMinor,
@@ -281,15 +281,15 @@ export default function ReportsPage() {
         .filter(
           (transaction) =>
             isPostedTransaction(transaction) &&
-            transaction.type !== 'transfer' &&
             isDateKeyInRange(getLocalDateKey(transaction.occurredAt), targetRange) &&
             (walletId === 'all' || transaction.walletId === walletId) &&
             (categoryId === 'all' || transaction.categoryId === categoryId),
         )
+        .filter(isCashflowTransaction)
         .map((transaction) => ({
           id: transaction.id,
           date: getLocalDateKey(transaction.occurredAt),
-          type: transaction.type as 'income' | 'expense',
+          type: transaction.type,
           amountMinor: toDisplay(transaction.amountMinor, transaction.currency),
           walletId: transaction.walletId,
           ...(transaction.categoryId ? { categoryId: transaction.categoryId } : {}),
@@ -340,9 +340,13 @@ export default function ReportsPage() {
   const buildDebtMarkup = useCallback(
     (targetRange: DateRange): number => {
       if (!data) return 0;
+      const linkedDebtIds = new Set(
+        data.sales.map((sale) => sale.debtId).filter((debtId): debtId is string => Boolean(debtId)),
+      );
       let total = 0;
       for (const debt of data.debts) {
         if (debt.direction !== 'receivable') continue;
+        if (linkedDebtIds.has(debt.id)) continue;
         if (walletId !== 'all' && debt.walletId !== walletId) continue;
         const expected = getDebtExpectedProfitMinor(debt);
         if (expected === 0 || debt.originalAmountMinor <= 0) continue;

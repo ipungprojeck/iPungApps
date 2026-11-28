@@ -1,10 +1,10 @@
 import { db } from '@/db';
 import { calculateBudgetSpentMinor, getBudgetDateRange } from '@/lib/budget-service';
 import { toRateMap } from '@/lib/currency';
-import { getDaysUntilDue } from '@/lib/debt-calculations';
+import { DEBT_DUE_SOON_DAYS, getDebtBalance, getDaysUntilDue } from '@/lib/debt-calculations';
 import { format } from 'date-fns';
 
-export const DUE_REMINDER_WINDOW_DAYS = 3;
+export const DUE_REMINDER_WINDOW_DAYS = DEBT_DUE_SOON_DAYS;
 export const BUDGET_ALERT_THRESHOLD = 0.85;
 
 export interface DueReminder {
@@ -35,36 +35,50 @@ export async function collectReminders(
   today = new Date(),
 ): Promise<ReminderSnapshot> {
   const todayKey = format(today, 'yyyy-MM-dd');
-  const [settings, debts, budgets, wallets, transactions, rateRecords] = await Promise.all([
-    db.settings.where('userId').equals(userId).first(),
-    db.debts
-      .where('userId')
-      .equals(userId)
-      .filter((debt) => !debt.deletedAt && debt.status === 'active')
-      .toArray(),
-    db.budgets
-      .where('userId')
-      .equals(userId)
-      .filter((budget) => !budget.deletedAt && !budget.isArchived)
-      .toArray(),
-    db.wallets
-      .where('userId')
-      .equals(userId)
-      .filter((wallet) => !wallet.deletedAt)
-      .toArray(),
-    db.transactions.where('userId').equals(userId).toArray(),
-    db.exchangeRates.where('userId').equals(userId).toArray(),
-  ]);
+  const [settings, debts, debtPayments, budgets, wallets, transactions, rateRecords] =
+    await Promise.all([
+      db.settings.where('userId').equals(userId).first(),
+      db.debts
+        .where('userId')
+        .equals(userId)
+        .filter((debt) => !debt.deletedAt && debt.status === 'active')
+        .toArray(),
+      db.debtPayments.where('userId').equals(userId).toArray(),
+      db.budgets
+        .where('userId')
+        .equals(userId)
+        .filter((budget) => !budget.deletedAt && !budget.isArchived)
+        .toArray(),
+      db.wallets
+        .where('userId')
+        .equals(userId)
+        .filter((wallet) => !wallet.deletedAt)
+        .toArray(),
+      db.transactions.where('userId').equals(userId).toArray(),
+      db.exchangeRates.where('userId').equals(userId).toArray(),
+    ]);
+
+  const paymentsByDebt = new Map<string, typeof debtPayments>();
+  for (const payment of debtPayments) {
+    if (payment.deletedAt) continue;
+    const list = paymentsByDebt.get(payment.debtId) ?? [];
+    list.push(payment);
+    paymentsByDebt.set(payment.debtId, list);
+  }
 
   const dueDebts = debts
-    .filter((debt) => debt.dueDate && debt.outstandingAmountMinor > 0)
     .map((debt) => ({
+      debt,
+      outstandingMinor: getDebtBalance(debt, paymentsByDebt.get(debt.id) ?? []).outstandingMinor,
+    }))
+    .filter(({ debt, outstandingMinor }) => Boolean(debt.dueDate) && outstandingMinor > 0)
+    .map(({ debt, outstandingMinor }) => ({
       debtId: debt.id,
       counterpartyName: debt.counterpartyName,
       direction: debt.direction,
       dueDate: debt.dueDate ?? '',
       daysUntil: getDaysUntilDue(debt.dueDate ?? todayKey, todayKey),
-      outstandingMinor: debt.outstandingAmountMinor,
+      outstandingMinor,
       currency: debt.currency,
     }))
     .filter((debt) => debt.daysUntil <= DUE_REMINDER_WINDOW_DAYS)

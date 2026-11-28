@@ -8,20 +8,21 @@ import {
   setLanguage,
 } from './helpers';
 
-const widths = [360, 390, 768, 1024, 1440, 1920] as const;
+const widths = [360, 390, 412, 768, 1024, 1440, 1920] as const;
 const routes = [
   '/',
   '/transactions',
+  '/transactions?tab=recurring',
+  '/transactions?tab=categories',
   '/wallets',
-  '/categories',
-  '/recurring',
-  '/budgets',
-  '/savings',
+  '/planning',
+  '/planning?tab=savings',
   '/debts',
   '/business',
   '/reports',
-  '/data',
   '/settings',
+  '/settings?tab=data',
+  '/settings?tab=currency',
 ] as const;
 
 interface LayoutReport {
@@ -97,7 +98,7 @@ test('all main pages stay within the viewport from 360px to 1920px', async ({ pa
       ).toHaveLength(0);
     }
 
-    if (width === 360 || width === 768) {
+    if (width === 360 || width === 390 || width === 768 || width === 1024) {
       await page.goto('/');
       await page.waitForTimeout(600);
       await page.screenshot({
@@ -112,6 +113,39 @@ test('all main pages stay within the viewport from 360px to 1920px', async ({ pa
         path: `e2e/artifacts/dashboard-${width}-light.png`,
         fullPage: false,
       });
+    }
+  }
+
+  expect(errors, `page errors: ${errors.join(' | ')}`).toHaveLength(0);
+});
+
+test('dark mode stays within the viewport with usable touch targets', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const account = makeAccount();
+  await registerAccount(page, account);
+  await setLanguage(page, 'en');
+  await addIncomeOrExpense(page, 'income', '250000', 'Dark layout income');
+
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+
+  for (const width of [360, 390, 768, 1440] as const) {
+    await page.setViewportSize({ width, height: width < 768 ? 780 : 900 });
+    for (const route of ['/', '/transactions', '/debts', '/reports'] as const) {
+      await page.goto(route);
+      await expect(page.locator('#main-content')).toBeVisible();
+      await page.waitForTimeout(400);
+      expect(await page.locator('html').getAttribute('class')).toContain('dark');
+      const report = await measure(page);
+      expect(
+        report.overflow,
+        `dark horizontal overflow ${report.overflow}px at ${width}px on ${route}`,
+      ).toBeLessThanOrEqual(1);
+      expect(
+        report.smallTargets,
+        `dark touch targets below 44px at ${width}px on ${route}: ${JSON.stringify(report.smallTargets.slice(0, 8))}`,
+      ).toHaveLength(0);
     }
   }
 

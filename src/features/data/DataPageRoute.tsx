@@ -4,7 +4,7 @@ import type { PreparedTransaction } from '@/lib/data-portability';
 import { importPreparedTransactions } from '@/lib/transaction-service';
 import DataPortabilityPage from './DataPortabilityPage';
 
-export default function DataPageRoute() {
+export default function DataPageRoute({ embedded = false }: { embedded?: boolean }) {
   const user = useAuthStore((state) => state.user);
   const { baseCurrency, rates } = useMoney();
   if (!user) return null;
@@ -13,5 +13,5 @@ export default function DataPageRoute() {
     await importPreparedTransactions(user.id, records, { baseCurrency, rates });
   };
 
-  return <DataPortabilityPage onImport={importRecords} />;
+  return <DataPortabilityPage onImport={importRecords} embedded={embedded} />;
 }

@@ -50,19 +50,39 @@
     "recurring": "Recurring",
     "budgets": "Budgets",
     "savings": "Savings goals",
+    "planning": "Planning",
     "data": "Import & export",
     "debts": "Debts & receivables",
+    "debtsShort": "Debts",
     "business": "Buy & sell",
     "reports": "Reports",
     "settings": "Settings",
     "currencies": "Currencies",
     "auth": "Authentication",
     "designSystem": "Design system",
-    "about": "About"
+    "about": "About",
+    "groups": {
+      "finance": "Finance",
+      "debtBusiness": "Debt & business",
+      "analysis": "Analysis",
+      "account": "Account",
+      "development": "Development"
+    }
+  },
+  "planning": {
+    "eyebrow": "Financial planning",
+    "description": "Manage monthly budgets and savings goals in one place.",
+    "tabsLabel": "Planning sections"
   },
   "settings": {
     "theme": "Color theme",
     "description": "Manage your local profile, appearance, and session security.",
+    "tabsLabel": "Settings sections",
+    "tabs": {
+      "general": "General",
+      "data": "Data",
+      "currency": "Language & currency"
+    },
     "profile": "Local profile",
     "profileDescription": "Your account and financial data stay on this device.",
     "baseCurrency": "Base currency",
@@ -396,6 +416,7 @@
       "eWallet": "E-wallet"
     },
     "categories": {
+      "debtProfit": "Debt profit",
       "salary": "Salary",
       "freelance": "Freelance",
       "investment": "Investment",
@@ -613,6 +634,12 @@
   },
   "transactions": {
     "description": "Track every income, expense, and transfer with clear daily totals.",
+    "tabs": {
+      "label": "Transaction sections",
+      "all": "All",
+      "recurring": "Recurring",
+      "categories": "Categories"
+    },
     "add": "Add transaction",
     "created": "Transaction created",
     "updated": "Transaction updated",
@@ -1093,6 +1120,12 @@
       "amountHint": "The amount that must be paid.",
       "currency": "Currency",
       "currencyLockedHint": "Currency is locked because payments already exist.",
+      "walletReceivable": "Wallet the money left",
+      "walletPayable": "Wallet the money arrived in",
+      "walletHintReceivable": "Required. The wallet is reduced by the cost price when this record is created.",
+      "walletHintPayable": "Required. The wallet increases by this amount when the record is created.",
+      "noWallet": "No active wallets yet. Add a wallet first.",
+      "insufficientWallet": "The balance in {{wallet}} ({{amount}}) is not enough. The wallet will go negative.",
       "directionLockedHint": "Record type is locked because payments already exist.",
       "openedAt": "Transaction date",
       "dueDate": "Due date",
@@ -1124,6 +1157,7 @@
       "created": "Payment recorded",
       "updated": "Payment updated",
       "noWallet": "No active wallets yet",
+      "insufficientWallet": "The balance in {{wallet}} ({{amount}}) is not enough for this payment.",
       "overpay": "The amount exceeds the payable balance ({{amount}})."
     },
     "details": {
@@ -1214,6 +1248,20 @@
       "upcoming": "Due soon",
       "open": "Open debts & receivables",
       "count": "{{count}} reminders"
+    },
+    "migration": {
+      "title": "Connect old records to a wallet",
+      "description": "These records were created before wallet tracking. Choose the wallet and confirm the cost price so balances are correct. Nothing is changed until you confirm.",
+      "progress": "Record {{current}} of {{total}}",
+      "costPrice": "Cost price / money that left the wallet",
+      "costPriceHint": "Used to separate principal recovery from profit on payments.",
+      "effect": "Wallet effect",
+      "decrease": "−{{amount}}",
+      "increase": "+{{amount}}",
+      "confirm": "Create wallet entry",
+      "skip": "Skip for now",
+      "later": "Later",
+      "created": "Wallet entry created"
     },
     "validation": {
       "nameRequired": "Enter the customer or person name.",
@@ -1685,6 +1733,7 @@
     "greetingNight": "Good night, {{name}}",
     "greetingSubtitle": "Here is your financial overview for the selected period.",
     "totalBalance": "Total balance",
+    "totalBalanceHint": "All wallets, independent of the selected period",
     "showBalance": "Show balance",
     "hideBalance": "Hide balance",
     "periodLabel": "Period",
@@ -1701,10 +1750,12 @@
     "expense": "Expense",
     "net": "Net cash flow",
     "vsPrevious": "versus the previous period",
-    "noComparison": "No comparison data yet",
+    "noComparison": "–",
     "cards": {
-      "netSavings": "Net savings",
-      "netSavingsHint": "Income minus expenses",
+      "netCashflow": "Net cash flow (period)",
+      "netCashflowHint": "Income minus expense in the selected period. Lending, borrowing, and transfers are excluded.",
+      "netWorth": "Net worth",
+      "netWorthHint": "Wallet balances + receivables − payables",
       "receivables": "Owed to me",
       "receivablesHint": "{{count}} active receivables",
       "payables": "I owe",
@@ -2126,7 +2177,7 @@
       "netCashflow": "Net cash flow",
       "income": "Income",
       "expense": "Expense",
-      "margin": "Profit margin"
+      "margin": "Net cash flow margin"
     },
     "cashflow": {
       "title": "Income & expense report",

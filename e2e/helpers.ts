@@ -55,9 +55,15 @@ export async function login(page: Page, account: TestAccount): Promise<void> {
 }
 
 export async function setLanguage(page: Page, code: 'en' | 'id'): Promise<void> {
-  const select = page.locator('header select').first();
-  await select.selectOption(code);
-  await expect(select).toHaveValue(code);
+  const returnTo = page.url();
+  await page.goto('/settings?tab=currency');
+  const group = page.getByRole('group', { name: /^(Language|Bahasa)$/ });
+  const name = code === 'en' ? /(English|Inggris)/ : /(Bahasa Indonesia|Indonesian)/;
+  const option = group.getByRole('button', { name });
+  await option.click();
+  await expect(option).toHaveAttribute('aria-pressed', 'true');
+  const current = new URL(returnTo);
+  await page.goto(current.pathname === '/auth' ? '/' : current.pathname + current.search);
 }
 
 export async function openQuickAction(page: Page, label: RegExp): Promise<void> {

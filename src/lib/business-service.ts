@@ -177,6 +177,7 @@ function receivableInput(
   item: BusinessItem,
   input: Pick<BusinessSaleInput, 'buyerName' | 'buyerContact' | 'soldAt'>,
   amountMinor: number,
+  costMinor: number,
 ): DebtInput {
   const description = item.platform ? `${item.name} · ${item.platform}` : item.name;
   return {
@@ -185,11 +186,23 @@ function receivableInput(
     phone: input.buyerContact?.trim(),
     productType: item.name,
     description,
-    costPriceMinor: item.buyPriceMinor,
+    costPriceMinor: costMinor,
     originalAmountMinor: amountMinor,
     currency: item.currency,
     openedAt: toOccurredAt(input.soldAt),
   };
+}
+
+// Only the unpaid part of the price belongs to the receivable, so its cost basis
+// must be the matching share of the item cost; otherwise a partially paid sale
+// yields a negative expected markup.
+function proratedCostMinor(
+  itemCostMinor: number,
+  remainingMinor: number,
+  salePriceMinor: number,
+): number {
+  if (remainingMinor >= salePriceMinor) return itemCostMinor;
+  return Math.round((itemCostMinor * remainingMinor) / salePriceMinor);
 }
 
 function buildSaleTransaction(
@@ -342,6 +355,7 @@ export async function createBusinessSale(
       db.debts,
       db.debtContacts,
       db.debtPayments,
+      db.categories,
     ],
     async () => {
       const item = await getItemRecord(userId, itemId);
@@ -373,7 +387,16 @@ export async function createBusinessSale(
 
       const remainingMinor = input.salePriceMinor - paidMinor;
       if (remainingMinor > 0) {
-        const debt = await createDebt(userId, receivableInput(item, input, remainingMinor));
+        const debt = await createDebt(
+          userId,
+          receivableInput(
+            item,
+            input,
+            remainingMinor,
+            proratedCostMinor(item.buyPriceMinor, remainingMinor, input.salePriceMinor),
+          ),
+          context,
+        );
         debtId = debt.id;
       }
 
@@ -424,6 +447,7 @@ export async function updateBusinessSale(
       db.debts,
       db.debtContacts,
       db.debtPayments,
+      db.categories,
     ],
     async () => {
       const sale = await getSaleRecord(userId, saleId);
@@ -483,10 +507,11 @@ export async function updateBusinessSale(
           { ...item, currency: sale.currency },
           input,
           targetRemainingMinor,
+          proratedCostMinor(item.buyPriceMinor, targetRemainingMinor, input.salePriceMinor),
         );
-        if (debt) await updateDebt(userId, debt.id, debtInput);
+        if (debt) await updateDebt(userId, debt.id, debtInput, context);
         else {
-          const created = await createDebt(userId, debtInput);
+          const created = await createDebt(userId, debtInput, context);
           debtId = created.id;
         }
       } else if (debt) {

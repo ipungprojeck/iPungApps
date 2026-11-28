@@ -12,6 +12,7 @@ import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import { useMoney } from '@/hooks/useMoney';
 import { getDebtBalance, getMaxPaymentMinor } from '@/lib/debt-calculations';
+import { convertMoney } from '@/lib/currency';
 import { createDebtPayment, updateDebtPayment, type DebtPaymentInput } from '@/lib/debt-service';
 import { getFinanceErrorMessage } from '@/lib/finance-errors';
 import { getLocalDateKey } from '@/lib/date-time';
@@ -33,6 +34,7 @@ interface PaymentFormProps {
   debt: Debt;
   payments: readonly DebtPayment[];
   wallets: readonly Wallet[];
+  walletBalances: ReadonlyMap<string, number>;
   existing?: DebtPayment;
   onClose: () => void;
 }
@@ -42,6 +44,7 @@ export function PaymentForm({
   debt,
   payments,
   wallets,
+  walletBalances,
   existing,
   onClose,
 }: PaymentFormProps) {
@@ -106,10 +109,24 @@ export function PaymentForm({
     },
   });
   const amountMajor = useWatch({ control, name: 'amount' });
+  const selectedWalletId = useWatch({ control, name: 'walletId' }) ?? '';
+  const selectedWallet = activeWallets.find((wallet) => wallet.id === selectedWalletId);
   const amountMinor =
     amountMajor != null && Number.isFinite(amountMajor)
       ? majorToMinor(amountMajor, debt.currency)
       : 0;
+  const paymentInWalletCurrency = selectedWallet
+    ? convertMoney(amountMinor, debt.currency, selectedWallet.currency, {
+        rates: money.rates,
+        rateBaseCurrency: money.baseCurrency,
+      })
+    : null;
+  const selectedWalletBalance = selectedWallet ? (walletBalances.get(selectedWallet.id) ?? 0) : 0;
+  const insufficient =
+    payable &&
+    selectedWallet != null &&
+    paymentInWalletCurrency != null &&
+    paymentInWalletCurrency > selectedWalletBalance;
   const afterPaymentMinor = Math.max(
     0,
     getDebtBalance(
@@ -261,6 +278,20 @@ export function PaymentForm({
           <p className="flex items-center gap-2 rounded-2xl bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-200">
             <WalletCards className="h-4 w-4 shrink-0" aria-hidden="true" />
             {t('debts.payment.noWallet')}
+          </p>
+        )}
+        {insufficient && selectedWallet && (
+          <p
+            role="status"
+            className="flex items-start gap-2 rounded-2xl bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-200"
+          >
+            <WalletCards className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {t('debts.payment.insufficientWallet', {
+                wallet: walletLabel(selectedWallet, t),
+                amount: money.format(selectedWalletBalance, selectedWallet.currency),
+              })}
+            </span>
           </p>
         )}
         <Textarea

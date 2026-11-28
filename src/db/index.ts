@@ -103,6 +103,18 @@ export class AppDatabase extends Dexie {
       accountCredentials: 'id, userId, businessItemId, createdAt, updatedAt',
       vaultMeta: 'id, userId, updatedAt',
     });
+
+    // Debt ledger links (opening entry + profit split). Index-only change: existing
+    // records are left untouched; missing opening entries are backfilled via the
+    // user-confirmed migration dialog.
+    this.version(7).stores({
+      debts:
+        'id, userId, contactId, [userId+status], [userId+contactId], direction, dueDate, openedAt, walletId, openingTransactionId, createdAt, updatedAt',
+      debtPayments:
+        'id, debtId, userId, [debtId+paidAt], [userId+debtId], walletId, transactionId, profitTransactionId, paidAt, createdAt, updatedAt',
+      transactions:
+        'id, userId, walletId, categoryId, [userId+occurredAt], [walletId+occurredAt], type, status, transferGroupId, transferLeg, receiptId, recurringTransactionId, recurringOccurrenceDate, [userId+recurringTransactionId+recurringOccurrenceDate], businessSaleId, debtId, debtPaymentId, [userId+debtId], *tags, createdAt, updatedAt',
+    });
   }
 }
 

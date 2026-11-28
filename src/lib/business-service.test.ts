@@ -178,6 +178,11 @@ describe('business sales', () => {
     );
     expect(sale.paymentStatus).toBe('partial');
     expect(await balance(account)).toBe(150_000);
+    const createdDebt = (await db.debts.get(sale.debtId!))!;
+    // Only the unpaid share of the price is receivable, so the cost basis must be
+    // prorated too: 100_000 × 100_000 / 150_000 = 66_667.
+    expect(createdDebt.costPriceMinor).toBe(66_667);
+    expect(createdDebt.originalAmountMinor).toBe(100_000);
 
     await expect(
       updateBusinessSale(
@@ -212,6 +217,9 @@ describe('business sales', () => {
     );
     const debt = (await db.debts.get(updated.debtId!))!;
     expect(debt.outstandingAmountMinor).toBe(20_000);
+    expect(debt.costPriceMinor).toBe(20_000);
+    expect(payment).toMatchObject({ principalMinor: 6_667, profitMinor: 3_333 });
+    expect(await balance(account)).toBe(230_000);
 
     await expect(
       updateBusinessSale(

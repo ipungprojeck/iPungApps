@@ -219,6 +219,22 @@ describe('transaction export', () => {
     );
   });
 
+  it('omits debt ledger legs because they are not user-facing cash-flow rows', () => {
+    const opening = transaction({ id: 'opening', type: 'debt_out', amountMinor: 51_000 });
+    const payment = transaction({ id: 'payment', type: 'debt_in', amountMinor: 53_000 });
+    const income = transaction({ id: 'income', type: 'income' });
+
+    const rows = buildTransactionExportRows(
+      'user-1',
+      [opening, payment, income],
+      wallets,
+      categories,
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.type).toBe('income');
+  });
+
   it('creates a real styled XLSX workbook with numeric amounts and a frozen header', async () => {
     const blob = await createTransactionsXlsx('user-1', [transaction()], wallets, categories);
     expect(blob.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

@@ -46,7 +46,7 @@ interface BudgetData {
 
 type BudgetFilter = 'active' | 'archived';
 
-export default function BudgetsPage() {
+export default function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const money = useMoney();
@@ -299,6 +299,7 @@ export default function BudgetsPage() {
         title={t('budgets.title')}
         description={t('budgets.description')}
         eyebrow={t('budgets.eyebrow')}
+        embedded={embedded}
         actions={
           <Button
             leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}

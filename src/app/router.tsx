@@ -8,20 +8,17 @@ const AppLayout = lazy(() =>
 );
 const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage'));
 const AuthPage = lazy(() => import('@/features/auth/AuthPage'));
-const TransactionsPage = lazy(() => import('@/features/transactions/TransactionsPage'));
+const TransactionsHubPage = lazy(() => import('@/features/transactions/TransactionsHubPage'));
 const WalletsPage = lazy(() => import('@/features/wallets/WalletsPage'));
-const CategoriesPage = lazy(() => import('@/features/categories/CategoriesPage'));
-const RecurringPage = lazy(() => import('@/features/recurring/RecurringPage'));
-const BudgetsPage = lazy(() => import('@/features/budgets/BudgetsPage'));
-const SavingsPage = lazy(() => import('@/features/savings/SavingsPage'));
+const PlanningPage = lazy(() => import('@/features/planning/PlanningPage'));
 const DebtsPage = lazy(() => import('@/features/debts/DebtsPage'));
 const BusinessPage = lazy(() => import('@/features/business/BusinessPage'));
 const ReportsPage = lazy(() => import('@/features/reports/ReportsPage'));
-const DataPortabilityPage = lazy(() => import('@/features/data/DataPageRoute'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
-const ExchangeRatesPage = lazy(() => import('@/features/settings/ExchangeRatesPage'));
 const AboutPage = lazy(() => import('@/features/settings/AboutPage'));
-const DesignSystemPage = lazy(() => import('@/features/design-system/DesignSystemPage'));
+const DesignSystemPage = import.meta.env.DEV
+  ? lazy(() => import('@/features/design-system/DesignSystemPage'))
+  : null;
 const NotFoundPage = lazy(() => import('@/app/NotFoundPage'));
 
 function withSuspense(element: ReactNode) {
@@ -39,20 +36,24 @@ const router = createBrowserRouter(
       element: <RequireAuth>{withSuspense(<AppLayout />)}</RequireAuth>,
       children: [
         { index: true, element: withSuspense(<DashboardPage />) },
-        { path: 'transactions', element: withSuspense(<TransactionsPage />) },
+        { path: 'transactions', element: withSuspense(<TransactionsHubPage />) },
         { path: 'wallets', element: withSuspense(<WalletsPage />) },
-        { path: 'categories', element: withSuspense(<CategoriesPage />) },
-        { path: 'recurring', element: withSuspense(<RecurringPage />) },
-        { path: 'budgets', element: withSuspense(<BudgetsPage />) },
-        { path: 'savings', element: withSuspense(<SavingsPage />) },
+        { path: 'planning', element: withSuspense(<PlanningPage />) },
         { path: 'debts', element: withSuspense(<DebtsPage />) },
         { path: 'business', element: withSuspense(<BusinessPage />) },
         { path: 'reports', element: withSuspense(<ReportsPage />) },
-        { path: 'data', element: withSuspense(<DataPortabilityPage />) },
         { path: 'settings', element: withSuspense(<SettingsPage />) },
-        { path: 'settings/currencies', element: withSuspense(<ExchangeRatesPage />) },
         { path: 'settings/about', element: withSuspense(<AboutPage />) },
-        { path: 'design-system', element: withSuspense(<DesignSystemPage />) },
+        // Legacy URLs keep working by redirecting to the merged pages.
+        { path: 'categories', element: <Navigate to="/transactions?tab=categories" replace /> },
+        { path: 'recurring', element: <Navigate to="/transactions?tab=recurring" replace /> },
+        { path: 'budgets', element: <Navigate to="/planning?tab=budgets" replace /> },
+        { path: 'savings', element: <Navigate to="/planning?tab=savings" replace /> },
+        { path: 'data', element: <Navigate to="/settings?tab=data" replace /> },
+        { path: 'settings/currencies', element: <Navigate to="/settings?tab=currency" replace /> },
+        ...(DesignSystemPage
+          ? [{ path: 'design-system', element: withSuspense(<DesignSystemPage />) }]
+          : [{ path: 'design-system', element: <Navigate to="/" replace /> }]),
         { path: '404', element: <Navigate to="/" replace /> },
         { path: '*', element: withSuspense(<NotFoundPage />) },
       ],

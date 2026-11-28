@@ -18,7 +18,7 @@ export interface RateContext {
 }
 
 export interface IncomeExpenseInput {
-  type: Exclude<TransactionType, 'transfer'>;
+  type: 'income' | 'expense';
   amountMinor: number;
   currency: CurrencyCode;
   walletId: string;

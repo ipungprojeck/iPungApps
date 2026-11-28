@@ -10,11 +10,17 @@ import {
 const scanRoutes = [
   '/',
   '/transactions',
+  '/transactions?tab=recurring',
+  '/transactions?tab=categories',
   '/wallets',
+  '/planning',
+  '/planning?tab=savings',
   '/debts',
   '/business',
   '/reports',
   '/settings',
+  '/settings?tab=data',
+  '/settings?tab=currency',
 ];
 
 interface ContrastFailure {

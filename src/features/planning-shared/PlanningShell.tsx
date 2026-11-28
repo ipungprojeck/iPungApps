@@ -1,11 +1,14 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
 
 interface PlanningShellProps {
   title: string;
   description: string;
   eyebrow?: string;
   actions?: ReactNode;
+  /** Renders inside a parent tab page: drops the page container and hero header. */
+  embedded?: boolean;
   children: ReactNode;
 }
 
@@ -14,9 +17,19 @@ export function PlanningShell({
   description,
   eyebrow,
   actions,
+  embedded = false,
   children,
 }: PlanningShellProps) {
   const reduceMotion = useReducedMotion();
+
+  if (embedded) {
+    return (
+      <div className="min-w-0">
+        {actions && <div className="mb-4 flex flex-wrap justify-end gap-2">{actions}</div>}
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -42,9 +55,9 @@ export function PlanningShell({
   );
 }
 
-export function PlanningLoading({ label }: { label: string }) {
+export function PlanningLoading({ label, className }: { label: string; className?: string }) {
   return (
-    <div className="grid gap-4 md:grid-cols-2" role="status" aria-label={label}>
+    <div className={cn('grid gap-4 md:grid-cols-2', className)} role="status" aria-label={label}>
       {[0, 1, 2, 3].map((item) => (
         <motion.div
           key={item}

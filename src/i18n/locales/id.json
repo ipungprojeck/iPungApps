@@ -50,19 +50,39 @@
     "recurring": "Transaksi berulang",
     "budgets": "Anggaran",
     "savings": "Target tabungan",
+    "planning": "Perencanaan",
     "data": "Impor & ekspor",
     "debts": "Utang & piutang",
+    "debtsShort": "Utang",
     "business": "Beli & jual",
     "reports": "Laporan",
     "settings": "Pengaturan",
     "currencies": "Mata uang",
     "auth": "Autentikasi",
     "designSystem": "Sistem desain",
-    "about": "Tentang"
+    "about": "Tentang",
+    "groups": {
+      "finance": "Keuangan",
+      "debtBusiness": "Utang & bisnis",
+      "analysis": "Analisis",
+      "account": "Akun",
+      "development": "Pengembangan"
+    }
+  },
+  "planning": {
+    "eyebrow": "Rencana keuangan",
+    "description": "Atur anggaran bulanan dan target tabungan dalam satu tempat.",
+    "tabsLabel": "Bagian perencanaan"
   },
   "settings": {
     "theme": "Tema warna",
     "description": "Kelola profil lokal, tampilan, dan keamanan sesi Anda.",
+    "tabsLabel": "Bagian pengaturan",
+    "tabs": {
+      "general": "Umum",
+      "data": "Data",
+      "currency": "Bahasa & mata uang"
+    },
     "profile": "Profil lokal",
     "profileDescription": "Akun dan data keuangan Anda tetap di perangkat ini.",
     "baseCurrency": "Mata uang dasar",
@@ -395,6 +415,7 @@
       "eWallet": "Dompet digital"
     },
     "categories": {
+      "debtProfit": "Laba utang",
       "salary": "Gaji",
       "freelance": "Pekerjaan lepas",
       "investment": "Investasi",
@@ -612,6 +633,12 @@
   },
   "transactions": {
     "description": "Catat setiap pemasukan, pengeluaran, dan transfer dengan total harian yang jelas.",
+    "tabs": {
+      "label": "Bagian transaksi",
+      "all": "Semua",
+      "recurring": "Berulang",
+      "categories": "Kategori"
+    },
     "add": "Tambah transaksi",
     "created": "Transaksi dibuat",
     "updated": "Transaksi diperbarui",
@@ -1092,6 +1119,12 @@
       "amountHint": "Nilai yang harus dibayar.",
       "currency": "Mata uang",
       "currencyLockedHint": "Mata uang terkunci karena sudah ada pembayaran.",
+      "walletReceivable": "Dompet asal uang keluar",
+      "walletPayable": "Dompet tempat uang masuk",
+      "walletHintReceivable": "Wajib. Saldo dompet berkurang sebesar harga pokok saat catatan dibuat.",
+      "walletHintPayable": "Wajib. Saldo dompet bertambah sebesar nilai ini saat catatan dibuat.",
+      "noWallet": "Belum ada dompet aktif. Tambahkan dompet terlebih dahulu.",
+      "insufficientWallet": "Saldo {{wallet}} ({{amount}}) tidak cukup. Dompet akan menjadi minus.",
       "directionLockedHint": "Jenis catatan terkunci karena sudah ada pembayaran.",
       "openedAt": "Tanggal transaksi",
       "dueDate": "Jatuh tempo",
@@ -1123,6 +1156,7 @@
       "created": "Pembayaran dicatat",
       "updated": "Pembayaran diperbarui",
       "noWallet": "Belum ada dompet aktif",
+      "insufficientWallet": "Saldo {{wallet}} ({{amount}}) tidak cukup untuk pembayaran ini.",
       "overpay": "Jumlah melebihi sisa yang dapat dibayar ({{amount}})."
     },
     "details": {
@@ -1213,6 +1247,20 @@
       "upcoming": "Segera jatuh tempo",
       "open": "Buka utang & piutang",
       "count": "{{count}} pengingat"
+    },
+    "migration": {
+      "title": "Hubungkan catatan lama ke dompet",
+      "description": "Catatan ini dibuat sebelum saldo dompet dilacak. Pilih dompet dan konfirmasi harga pokok agar saldo benar. Tidak ada yang berubah sebelum Anda mengonfirmasi.",
+      "progress": "Catatan {{current}} dari {{total}}",
+      "costPrice": "Harga pokok / uang yang keluar dari dompet",
+      "costPriceHint": "Dipakai untuk memisahkan pengembalian pokok dari laba saat pembayaran.",
+      "effect": "Dampak dompet",
+      "decrease": "−{{amount}}",
+      "increase": "+{{amount}}",
+      "confirm": "Buat entri dompet",
+      "skip": "Lewati dulu",
+      "later": "Nanti",
+      "created": "Entri dompet dibuat"
     },
     "validation": {
       "nameRequired": "Masukkan nama pelanggan atau orang.",
@@ -1684,6 +1732,7 @@
     "greetingNight": "Selamat malam, {{name}}",
     "greetingSubtitle": "Ini ringkasan keuangan Anda untuk periode terpilih.",
     "totalBalance": "Total saldo",
+    "totalBalanceHint": "Semua dompet, tidak tergantung periode terpilih",
     "showBalance": "Tampilkan saldo",
     "hideBalance": "Sembunyikan saldo",
     "periodLabel": "Periode",
@@ -1700,10 +1749,12 @@
     "expense": "Pengeluaran",
     "net": "Arus kas bersih",
     "vsPrevious": "dibanding periode sebelumnya",
-    "noComparison": "Belum ada data pembanding",
+    "noComparison": "–",
     "cards": {
-      "netSavings": "Tabungan bersih",
-      "netSavingsHint": "Pemasukan dikurangi pengeluaran",
+      "netCashflow": "Arus kas bersih (periode)",
+      "netCashflowHint": "Pemasukan dikurangi pengeluaran pada periode terpilih. Pinjaman, utang, dan transfer tidak dihitung.",
+      "netWorth": "Kekayaan bersih",
+      "netWorthHint": "Saldo dompet + piutang − utang",
       "receivables": "Piutang ke saya",
       "receivablesHint": "{{count}} piutang aktif",
       "payables": "Utang saya",
@@ -2124,7 +2175,7 @@
       "netCashflow": "Arus kas bersih",
       "income": "Pemasukan",
       "expense": "Pengeluaran",
-      "margin": "Margin laba"
+      "margin": "Margin arus kas bersih"
     },
     "cashflow": {
       "title": "Laporan pemasukan & pengeluaran",

@@ -21,6 +21,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Textarea } from '@/components/ui/Textarea';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useMoney } from '@/hooks/useMoney';
+import { isCashflowTransaction, isEditableTransaction } from '@/lib/balances';
 import {
   currencyDefinitions,
   getCurrencyFractionDigits,
@@ -39,7 +40,7 @@ import {
   type TransferInput,
 } from '@/lib/transaction-service';
 import { useAuthStore } from '@/store/authStore';
-import type { Category, Transaction, TransactionType, Wallet } from '@/types';
+import type { Category, EditableTransactionType, Transaction, Wallet } from '@/types';
 import { cn } from '@/lib/utils';
 
 const currencySchema = z.enum(
@@ -111,7 +112,7 @@ type TransactionValues = z.infer<typeof transactionSchema>;
 export interface TransactionEditorProps {
   open: boolean;
   onClose: () => void;
-  initialType?: TransactionType | undefined;
+  initialType?: EditableTransactionType | undefined;
   transactionId?: string | undefined;
   transferGroupId?: string | undefined;
   onSaved?: (() => void) | undefined;
@@ -209,12 +210,12 @@ function TransactionForm({
   onTypeChange,
 }: {
   data: EditorData;
-  initialType: TransactionType;
+  initialType: EditableTransactionType;
   existing?: Transaction | undefined;
   transferGroupId?: string | undefined;
   onClose: () => void;
   onSaved?: (() => void) | undefined;
-  onTypeChange: (type: TransactionType) => void;
+  onTypeChange: (type: EditableTransactionType) => void;
 }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
@@ -222,6 +223,8 @@ function TransactionForm({
   const reduceMotion = useReducedMotion();
   const [uploading, setUploading] = useState(false);
   const activeWallets = data.wallets.filter((wallet) => !wallet.isArchived && !wallet.deletedAt);
+  const existingType: EditableTransactionType =
+    existing && isEditableTransaction(existing) ? existing.type : initialType;
   const initialWallet =
     activeWallets.find((wallet) => wallet.id === existing?.walletId) ?? activeWallets[0];
   const initialCategory =
@@ -247,7 +250,7 @@ function TransactionForm({
   } = useForm<TransactionValues>({
     resolver: zodResolver(transactionSchema),
     defaultValues: {
-      type: existing?.type ?? initialType,
+      type: existingType,
       amount: existing
         ? existing.amountMinor / 10 ** getCurrencyFractionDigits(existing.currency)
         : 0,
@@ -312,7 +315,7 @@ function TransactionForm({
     label: categoryLabels.get(category.id) ?? category.name,
   }));
 
-  const changeType = (nextType: TransactionType) => {
+  const changeType = (nextType: EditableTransactionType) => {
     onTypeChange(nextType);
     setValue('type', nextType, { shouldValidate: true });
     setValue('receiptId', undefined);
@@ -572,7 +575,7 @@ export function TransactionEditor({
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const isDesktop = useMediaQuery('(min-width: 768px)');
-  const [selectedType, setSelectedType] = useState<TransactionType>();
+  const [selectedType, setSelectedType] = useState<EditableTransactionType>();
   const data = useLiveQuery<EditorData | undefined>(async () => {
     if (!open || !user) return undefined;
     const [wallets, categories, latest] = await Promise.all([
@@ -589,7 +592,7 @@ export function TransactionEditor({
       db.transactions
         .where('userId')
         .equals(user.id)
-        .filter((transaction) => !transaction.deletedAt && transaction.type !== 'transfer')
+        .filter((transaction) => !transaction.deletedAt && isCashflowTransaction(transaction))
         .sortBy('occurredAt'),
     ]);
     let existing: Transaction | undefined;
@@ -611,7 +614,10 @@ export function TransactionEditor({
     };
   }, [open, user?.id, transactionId, transferGroupId]);
 
-  const type = data?.existing?.type ?? selectedType ?? initialType;
+  const type: EditableTransactionType =
+    data?.existing && isEditableTransaction(data.existing)
+      ? data.existing.type
+      : (selectedType ?? initialType);
   const title = t(
     data?.existing
       ? 'transactions.editTitle'

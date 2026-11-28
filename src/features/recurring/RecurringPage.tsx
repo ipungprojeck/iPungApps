@@ -45,7 +45,7 @@ interface RecurringData {
 
 type StatusFilter = 'all' | 'active' | 'paused';
 
-export default function RecurringPage() {
+export default function RecurringPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const money = useMoney();
@@ -279,6 +279,7 @@ export default function RecurringPage() {
         title={t('recurring.title')}
         description={t('recurring.description')}
         eyebrow={t('recurring.eyebrow')}
+        embedded={embedded}
         actions={
           <>
             <Button

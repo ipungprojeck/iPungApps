@@ -3,7 +3,7 @@ import { Controller, useForm, useWatch, type SubmitHandler } from 'react-hook-fo
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { ArrowDownLeft, ArrowUpRight, Info } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Info, WalletCards } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
@@ -16,7 +16,7 @@ import { isSupportedCurrency, convertMoney } from '@/lib/currency';
 import { getFinanceErrorMessage } from '@/lib/finance-errors';
 import { createDebt, updateDebt, type DebtInput } from '@/lib/debt-service';
 import { useAuthStore } from '@/store/authStore';
-import type { Debt, DebtContact, DebtDirection } from '@/types';
+import type { Debt, DebtContact, DebtDirection, Wallet } from '@/types';
 import { PlanningEditor } from '@/features/planning-shared/PlanningEditor';
 import {
   definedProperties,
@@ -25,6 +25,7 @@ import {
   minorToMajor,
   supportedCurrencyOptions,
   todayDate,
+  walletLabel,
 } from '@/features/planning-shared/planning-utils';
 import { cn } from '@/lib/utils';
 
@@ -53,6 +54,7 @@ const debtSchema = z
     dueDate: z
       .string()
       .refine((value) => value === '' || isValidDateKey(value), 'debts.validation.dueDateInvalid'),
+    walletId: z.string().min(1, 'debts.validation.walletRequired'),
   })
   .superRefine((values, context) => {
     const amountMinor = majorToMinor(values.amount, values.currency);
@@ -88,6 +90,8 @@ interface DebtFormProps {
   open: boolean;
   direction: DebtDirection;
   contacts: readonly DebtContact[];
+  wallets: readonly Wallet[];
+  walletBalances: ReadonlyMap<string, number>;
   existing?: Debt;
   paymentCount?: number;
   initialName?: string;
@@ -98,6 +102,8 @@ export function DebtForm({
   open,
   direction,
   contacts,
+  wallets,
+  walletBalances,
   existing,
   paymentCount = 0,
   initialName,
@@ -108,6 +114,11 @@ export function DebtForm({
   const money = useMoney();
   const [serverError, setServerError] = useState<string>();
   const locked = Boolean(existing && paymentCount > 0);
+  const activeWallets = wallets.filter((wallet) => !wallet.deletedAt && !wallet.isArchived);
+  const defaultWalletId =
+    existing?.walletId && activeWallets.some((wallet) => wallet.id === existing.walletId)
+      ? existing.walletId
+      : (activeWallets[0]?.id ?? '');
   const initialContact = existing
     ? contacts.find(
         (contact) =>
@@ -141,16 +152,36 @@ export function DebtForm({
       currency: existing?.currency ?? money.baseCurrency,
       openedAt: existing ? existing.openedAt.slice(0, 10) : todayDate(),
       dueDate: existing?.dueDate ?? '',
+      walletId: defaultWalletId,
     },
   });
   const formDirection = useWatch({ control, name: 'direction' }) ?? direction;
   const currency = useWatch({ control, name: 'currency' }) ?? money.baseCurrency;
   const amountMajor = useWatch({ control, name: 'amount' });
   const costMajor = useWatch({ control, name: 'costPrice' });
+  const walletId = useWatch({ control, name: 'walletId' }) ?? '';
+  const selectedWallet = activeWallets.find((wallet) => wallet.id === walletId);
   const profitMinor =
     formDirection === 'receivable' && costMajor != null && amountMajor != null
       ? majorToMinor(amountMajor, currency) - majorToMinor(costMajor, currency)
       : null;
+  const openingMinor =
+    formDirection === 'payable' || costMajor == null
+      ? amountMajor != null
+        ? majorToMinor(amountMajor, currency)
+        : 0
+      : majorToMinor(costMajor, currency);
+  const openingInWalletCurrency = selectedWallet
+    ? convertMoney(openingMinor, currency, selectedWallet.currency, {
+        rates: money.rates,
+        rateBaseCurrency: money.baseCurrency,
+      })
+    : null;
+  const selectedWalletBalance = selectedWallet ? (walletBalances.get(selectedWallet.id) ?? 0) : 0;
+  const insufficient =
+    selectedWallet != null &&
+    openingInWalletCurrency != null &&
+    openingInWalletCurrency > selectedWalletBalance;
   const typeName = t(`debts.tabs.${formDirection}`);
   const title = existing
     ? t('debts.form.editTitle')
@@ -204,13 +235,15 @@ export function DebtForm({
       currency: values.currency,
       openedAt: values.openedAt,
       dueDate: values.dueDate || undefined,
+      walletId: values.walletId,
       ...(values.direction === 'receivable' && values.costPrice != null
         ? { costPriceMinor: majorToMinor(values.costPrice, values.currency) }
         : {}),
     };
+    const context = { baseCurrency: money.baseCurrency, rates: money.rates };
     try {
-      if (existing) await updateDebt(user.id, existing.id, input);
-      else await createDebt(user.id, input);
+      if (existing) await updateDebt(user.id, existing.id, input, context);
+      else await createDebt(user.id, input, context);
       toast.success(t(existing ? 'debts.updated' : 'debts.created'));
       onClose();
     } catch (error) {
@@ -231,7 +264,12 @@ export function DebtForm({
           <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form="debt-form" loading={isSubmitting}>
+          <Button
+            type="submit"
+            form="debt-form"
+            loading={isSubmitting}
+            disabled={activeWallets.length === 0}
+          >
             {t('debts.form.save')}
           </Button>
         </>
@@ -427,6 +465,51 @@ export function DebtForm({
             </div>
           )}
         </div>
+
+        <Select
+          id="debt-wallet"
+          label={
+            formDirection === 'receivable'
+              ? t('debts.form.walletReceivable')
+              : t('debts.form.walletPayable')
+          }
+          options={activeWallets.map((wallet) => ({
+            value: wallet.id,
+            label: `${walletLabel(wallet, t)} · ${money.format(
+              walletBalances.get(wallet.id) ?? 0,
+              wallet.currency,
+            )}`,
+          }))}
+          {...definedProperties({
+            hint:
+              formDirection === 'receivable'
+                ? t('debts.form.walletHintReceivable')
+                : t('debts.form.walletHintPayable'),
+            placeholder: activeWallets.length === 0 ? t('debts.form.noWallet') : undefined,
+            error: errors.walletId?.message ? t(errors.walletId.message) : undefined,
+          })}
+          {...register('walletId')}
+        />
+        {activeWallets.length === 0 && (
+          <p className="flex items-center gap-2 rounded-2xl bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-200">
+            <WalletCards className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {t('debts.form.noWallet')}
+          </p>
+        )}
+        {insufficient && selectedWallet && openingInWalletCurrency != null && (
+          <p
+            role="status"
+            className="flex items-start gap-2 rounded-2xl bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-200"
+          >
+            <WalletCards className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {t('debts.form.insufficientWallet', {
+                wallet: walletLabel(selectedWallet, t),
+                amount: money.format(selectedWalletBalance, selectedWallet.currency),
+              })}
+            </span>
+          </p>
+        )}
 
         <Input
           id="debt-description"

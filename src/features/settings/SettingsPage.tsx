@@ -5,7 +5,6 @@ import {
   CalendarDays,
   Camera,
   Clock3,
-  Coins,
   Database,
   Download,
   Info,
@@ -21,7 +20,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -31,9 +30,9 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
-import { CurrencySelect } from '@/components/ui/PreferenceSelectors';
 import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
+import { Tabs } from '@/components/ui/Tabs';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { db } from '@/db';
 import { useInstallPrompt } from '@/hooks/useInstallPrompt';
@@ -69,19 +68,31 @@ import { accentOptions } from '@/lib/theme';
 import { useAuthStore } from '@/store/authStore';
 import type {
   AccentColor,
-  CurrencyCode,
   DateFormatPreference,
   FirstDayOfWeek,
   NumberFormatPreference,
   ThemePreference,
 } from '@/types';
+import DataPageRoute from '@/features/data/DataPageRoute';
+import ExchangeRatesPage from './ExchangeRatesPage';
 import { cn } from '@/lib/utils';
 
 type UpdateKey = 'backup' | 'restore' | 'delete' | null;
+type SettingsTab = 'general' | 'data' | 'currency';
+
+const SETTINGS_TABS: SettingsTab[] = ['general', 'data', 'currency'];
 
 export default function SettingsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const activeTab: SettingsTab = SETTINGS_TABS.includes(requestedTab as SettingsTab)
+    ? (requestedTab as SettingsTab)
+    : 'general';
+  const selectTab = (next: SettingsTab) => {
+    setSearchParams(next === 'general' ? {} : { tab: next }, { replace: true });
+  };
   const money = useMoney();
   const user = useAuthStore((state) => state.user);
   const settings = useAuthStore((state) => state.settings);
@@ -89,7 +100,7 @@ export default function SettingsPage() {
   const patchSettings = useAuthStore((state) => state.patchSettings);
   const setIdleTimeoutMinutes = useAuthStore((state) => state.setIdleTimeoutMinutes);
   const signOut = useAuthStore((state) => state.signOut);
-  const { saveTheme, saveLanguage, saveBaseCurrency, saveDisplayCurrency } = usePreferences();
+  const { saveTheme, saveLanguage } = usePreferences();
   const installPrompt = useInstallPrompt();
 
   const [profileOpen, setProfileOpen] = useState(false);
@@ -144,15 +155,6 @@ export default function SettingsPage() {
     } catch {
       toast.error(t('settings.saveFailed'));
       return false;
-    }
-  };
-
-  const saveCurrency = async (kind: 'base' | 'display', currency: CurrencyCode) => {
-    try {
-      await (kind === 'base' ? saveBaseCurrency(currency) : saveDisplayCurrency(currency));
-      toast.success(t('settings.saved'));
-    } catch {
-      toast.error(t('settings.saveFailed'));
     }
   };
 
@@ -474,477 +476,503 @@ export default function SettingsPage() {
         </div>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <UserRound className="h-5 w-5 text-brand-500" aria-hidden="true" />
-              {t('settings.profile')}
-            </CardTitle>
-            <CardDescription>{t('settings.profileDescription')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center gap-4 rounded-2xl bg-surface-muted p-4">
-              {user.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt=""
-                  className="h-12 w-12 shrink-0 rounded-2xl object-cover"
-                />
-              ) : (
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary-gradient text-sm font-bold text-white shadow-glow">
-                  {user.displayName.slice(0, 2).toUpperCase()}
-                </span>
-              )}
-              <div className="min-w-0">
-                <p className="truncate text-base font-semibold text-content">{user.displayName}</p>
-                <p className="truncate text-sm text-content-muted">@{user.username}</p>
-                {user.email && <p className="truncate text-xs text-content-muted">{user.email}</p>}
-              </div>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-3">
-              <Button variant="secondary" size="sm" onClick={openProfile}>
-                {t('settings.editProfile')}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => setPasswordOpen(true)}>
-                {t('settings.changePassword')}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => setVaultOpen(true)}>
-                {t('settings.changeVaultPin')}
-              </Button>
-            </div>
-            <div className="flex items-start gap-3 rounded-2xl border border-line p-4">
-              <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-semibold text-content">{t('settings.vaultPin')}</p>
-                <p className="mt-1 text-xs text-content-muted">
-                  {t('settings.vaultPinDescription')}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Palette className="h-5 w-5 text-accent-500" aria-hidden="true" />
-              {t('settings.appearance')}
-            </CardTitle>
-            <CardDescription>{t('settings.appearanceDescription')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-content">{t('settings.theme')}</p>
-                <p className="mt-1 text-xs text-content-muted">{t('settings.themeDescription')}</p>
-              </div>
-              <ThemeToggle
-                onChange={(theme: ThemePreference) => {
-                  void saveTheme(theme).catch(() => toast.error(t('settings.saveFailed')));
-                }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-content">{t('auth.language')}</p>
-                <p className="mt-1 text-xs text-content-muted">
-                  {t('settings.languageDescription')}
-                </p>
-              </div>
-              <LanguageSwitcher
-                onChange={(locale) => {
-                  void saveLanguage(locale).catch(() => toast.error(t('settings.saveFailed')));
-                }}
-              />
-            </div>
-            <div>
-              <p className="flex items-center gap-2 text-sm font-semibold text-content">
-                <Languages className="h-4 w-4 text-content-muted" aria-hidden="true" />
-                {t('settings.accent')}
-              </p>
-              <p className="mt-1 text-xs text-content-muted">{t('settings.accentDescription')}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {accentOptions.map(({ value, swatch }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-label={t(`settings.accents.${value}`)}
-                    aria-pressed={settings.accentColor === value}
-                    title={t(`settings.accents.${value}`)}
-                    onClick={() =>
-                      void saveSetting(
-                        { accentColor: value as AccentColor },
-                        t('settings.accentSaved'),
-                      )
-                    }
-                    className={cn(
-                      'relative h-11 w-11 rounded-full ring-offset-2 ring-offset-surface transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
-                      settings.accentColor === value
-                        ? 'ring-2 ring-slate-900 dark:ring-white'
-                        : 'ring-1 ring-line',
-                    )}
-                    style={{ backgroundColor: swatch }}
-                  />
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <CalendarDays className="h-5 w-5 text-brand-500" aria-hidden="true" />
-              {t('settings.formats')}
-            </CardTitle>
-            <CardDescription>{t('settings.formatsDescription')}</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <Select
-              id="date-format"
-              label={t('settings.dateFormat')}
-              value={settings.dateFormat}
-              onChange={(event) =>
-                void saveSetting(
-                  { dateFormat: event.target.value as DateFormatPreference },
-                  t('settings.formatsSaved'),
-                )
-              }
-              options={(['short', 'medium', 'long', 'full'] as const).map((value) => ({
-                value,
-                label: t(`settings.dateFormats.${value}`),
-              }))}
-            />
-            <Select
-              id="number-format"
-              label={t('settings.numberFormat')}
-              value={settings.numberFormat}
-              onChange={(event) =>
-                void saveSetting(
-                  { numberFormat: event.target.value as NumberFormatPreference },
-                  t('settings.formatsSaved'),
-                )
-              }
-              options={(['locale', 'dotComma', 'commaDot'] as const).map((value) => ({
-                value,
-                label: t(`settings.numberFormats.${value}`),
-              }))}
-            />
-            <Select
-              id="first-day"
-              label={t('settings.firstDayOfWeek')}
-              value={String(settings.firstDayOfWeek)}
-              onChange={(event) =>
-                void saveSetting(
-                  {
-                    firstDayOfWeek: Number(event.target.value) as FirstDayOfWeek,
-                  },
-                  t('settings.formatsSaved'),
-                )
-              }
-              options={[0, 1, 2, 3, 4, 5, 6].map((day) => ({
-                value: String(day),
-                label: t(`settings.days.${day}`),
-              }))}
-              containerClassName="sm:col-span-2"
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Coins className="h-5 w-5 text-income-500" aria-hidden="true" />
-              {t('settings.currency')}
-            </CardTitle>
-            <CardDescription>{t('settings.currencyDescription')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <CurrencySelect
-                id="base-currency"
-                label={t('settings.baseCurrency')}
-                hint={t('settings.baseCurrencyHint')}
-                value={settings.baseCurrency}
-                onValueChange={(currency) => void saveCurrency('base', currency)}
-              />
-              <CurrencySelect
-                id="display-currency"
-                label={t('settings.displayCurrency')}
-                hint={t('settings.displayCurrencyHint')}
-                value={settings.displayCurrency}
-                onValueChange={(currency) => void saveCurrency('display', currency)}
-              />
-            </div>
-            <Button
-              variant="secondary"
-              fullWidth
-              rightIcon={<ArrowUpRight className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => navigate('/settings/currencies')}
-            >
-              {t('settings.manageExchangeRates')}
-            </Button>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Bell className="h-5 w-5 text-warning-500" aria-hidden="true" />
-              {t('settings.notifications')}
-            </CardTitle>
-            <CardDescription>{t('settings.notificationsDescription')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-muted p-4">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-income-700" aria-hidden="true" />
-                <span className="text-sm font-semibold text-content">
-                  {t('settings.notificationPermission')}
-                </span>
-                {permissionBadge}
-              </div>
-              {permission !== 'granted' && permission !== 'unsupported' && (
-                <Button variant="secondary" size="sm" onClick={() => void requestPermission()}>
-                  {t('settings.requestPermission')}
-                </Button>
-              )}
-            </div>
-            {permission === 'denied' && (
-              <p className="text-xs text-expense-700 dark:text-expense-400">
-                {t('settings.permissionDeniedHint')}
-              </p>
-            )}
-            <Switch
-              checked={settings.notificationsEnabled}
-              disabled={notificationSaving}
-              onCheckedChange={(checked) => void toggleNotifications(checked)}
-              label={t('settings.notificationsEnable')}
-              description={t('settings.notificationsEnableHint')}
-            />
-            <Switch
-              checked={settings.dueDateRemindersEnabled}
-              disabled={notificationSaving || !settings.notificationsEnabled}
-              onCheckedChange={(checked) =>
-                void saveNotificationToggle({ dueDateRemindersEnabled: checked })
-              }
-              label={t('settings.dueReminders')}
-              description={t('settings.dueRemindersHint')}
-            />
-            <Switch
-              checked={settings.budgetAlertsEnabled}
-              disabled={notificationSaving || !settings.notificationsEnabled}
-              onCheckedChange={(checked) =>
-                void saveNotificationToggle({ budgetAlertsEnabled: checked })
-              }
-              label={t('settings.budgetAlerts')}
-              description={t('settings.budgetAlertsHint')}
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Clock3 className="h-5 w-5 text-warning-500" aria-hidden="true" />
-              {t('settings.security')}
-            </CardTitle>
-            <CardDescription>{t('settings.securityDescription')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="flex flex-wrap items-end gap-3">
-              <Select
-                id="idle-timeout"
-                label={t('settings.idleTimeout')}
-                hint={t('settings.idleTimeoutHint')}
-                value={String(idleTimeout)}
-                onChange={(event) => setIdleDraft(Number(event.target.value))}
-                options={[1, 5, 15, 30, 60].map((minutes) => ({
-                  value: String(minutes),
-                  label: t('settings.minutes', { count: minutes }),
-                }))}
-                containerClassName="min-w-48 flex-1"
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={idleSaving}
-                disabled={settings.idleTimeoutMinutes === idleTimeout}
-                onClick={() => void saveIdleTimeout()}
-              >
-                {t('settings.save')}
-              </Button>
-            </div>
-            <div className="rounded-2xl border border-line p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <LockKeyhole className="h-5 w-5 text-brand-500" aria-hidden="true" />
-                  <div>
-                    <p className="flex items-center gap-2 text-sm font-semibold text-content">
-                      {t('settings.appLock')}
-                      {settings.appLockEnabled && (
-                        <Badge variant="success" size="sm">
-                          {t('settings.appLockActive')}
-                        </Badge>
+      <Tabs<SettingsTab>
+        value={activeTab}
+        onChange={selectTab}
+        aria-label={t('settings.tabsLabel')}
+        items={[
+          {
+            value: 'general',
+            label: t('settings.tabs.general'),
+            content: (
+              <div className="grid gap-6 lg:grid-cols-2">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <UserRound className="h-5 w-5 text-brand-500" aria-hidden="true" />
+                      {t('settings.profile')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.profileDescription')}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="flex items-center gap-4 rounded-2xl bg-surface-muted p-4">
+                      {user.avatarUrl ? (
+                        <img
+                          src={user.avatarUrl}
+                          alt=""
+                          className="h-12 w-12 shrink-0 rounded-2xl object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary-gradient text-sm font-bold text-white shadow-glow">
+                          {user.displayName.slice(0, 2).toUpperCase()}
+                        </span>
                       )}
-                    </p>
-                    <p className="mt-1 text-xs text-content-muted">
-                      {t('settings.appLockDescription')}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="secondary" size="sm" onClick={openLockPin}>
-                    {settings.appLockEnabled ? t('settings.setPin') : t('settings.appLockEnable')}
-                  </Button>
-                  {settings.appLockEnabled && (
+                      <div className="min-w-0">
+                        <p className="truncate text-base font-semibold text-content">
+                          {user.displayName}
+                        </p>
+                        <p className="truncate text-sm text-content-muted">@{user.username}</p>
+                        {user.email && (
+                          <p className="truncate text-xs text-content-muted">{user.email}</p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <Button variant="secondary" size="sm" onClick={openProfile}>
+                        {t('settings.editProfile')}
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setPasswordOpen(true)}>
+                        {t('settings.changePassword')}
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setVaultOpen(true)}>
+                        {t('settings.changeVaultPin')}
+                      </Button>
+                    </div>
+                    <div className="flex items-start gap-3 rounded-2xl border border-line p-4">
+                      <KeyRound
+                        className="mt-0.5 h-5 w-5 shrink-0 text-brand-500"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <p className="text-sm font-semibold text-content">
+                          {t('settings.vaultPin')}
+                        </p>
+                        <p className="mt-1 text-xs text-content-muted">
+                          {t('settings.vaultPinDescription')}
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Palette className="h-5 w-5 text-accent-500" aria-hidden="true" />
+                      {t('settings.appearance')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.appearanceDescription')}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-content">{t('settings.theme')}</p>
+                        <p className="mt-1 text-xs text-content-muted">
+                          {t('settings.themeDescription')}
+                        </p>
+                      </div>
+                      <ThemeToggle
+                        onChange={(theme: ThemePreference) => {
+                          void saveTheme(theme).catch(() => toast.error(t('settings.saveFailed')));
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <p className="flex items-center gap-2 text-sm font-semibold text-content">
+                        <Languages className="h-4 w-4 text-content-muted" aria-hidden="true" />
+                        {t('settings.accent')}
+                      </p>
+                      <p className="mt-1 text-xs text-content-muted">
+                        {t('settings.accentDescription')}
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {accentOptions.map(({ value, swatch }) => (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-label={t(`settings.accents.${value}`)}
+                            aria-pressed={settings.accentColor === value}
+                            title={t(`settings.accents.${value}`)}
+                            onClick={() =>
+                              void saveSetting(
+                                { accentColor: value as AccentColor },
+                                t('settings.accentSaved'),
+                              )
+                            }
+                            className={cn(
+                              'relative h-11 w-11 rounded-full ring-offset-2 ring-offset-surface transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
+                              settings.accentColor === value
+                                ? 'ring-2 ring-slate-900 dark:ring-white'
+                                : 'ring-1 ring-line',
+                            )}
+                            style={{ backgroundColor: swatch }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <CalendarDays className="h-5 w-5 text-brand-500" aria-hidden="true" />
+                      {t('settings.formats')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.formatsDescription')}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="grid gap-4 sm:grid-cols-2">
+                    <Select
+                      id="date-format"
+                      label={t('settings.dateFormat')}
+                      value={settings.dateFormat}
+                      onChange={(event) =>
+                        void saveSetting(
+                          { dateFormat: event.target.value as DateFormatPreference },
+                          t('settings.formatsSaved'),
+                        )
+                      }
+                      options={(['short', 'medium', 'long', 'full'] as const).map((value) => ({
+                        value,
+                        label: t(`settings.dateFormats.${value}`),
+                      }))}
+                    />
+                    <Select
+                      id="number-format"
+                      label={t('settings.numberFormat')}
+                      value={settings.numberFormat}
+                      onChange={(event) =>
+                        void saveSetting(
+                          { numberFormat: event.target.value as NumberFormatPreference },
+                          t('settings.formatsSaved'),
+                        )
+                      }
+                      options={(['locale', 'dotComma', 'commaDot'] as const).map((value) => ({
+                        value,
+                        label: t(`settings.numberFormats.${value}`),
+                      }))}
+                    />
+                    <Select
+                      id="first-day"
+                      label={t('settings.firstDayOfWeek')}
+                      value={String(settings.firstDayOfWeek)}
+                      onChange={(event) =>
+                        void saveSetting(
+                          {
+                            firstDayOfWeek: Number(event.target.value) as FirstDayOfWeek,
+                          },
+                          t('settings.formatsSaved'),
+                        )
+                      }
+                      options={[0, 1, 2, 3, 4, 5, 6].map((day) => ({
+                        value: String(day),
+                        label: t(`settings.days.${day}`),
+                      }))}
+                      containerClassName="sm:col-span-2"
+                    />
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Bell className="h-5 w-5 text-warning-500" aria-hidden="true" />
+                      {t('settings.notifications')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.notificationsDescription')}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-muted p-4">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="h-5 w-5 text-income-700" aria-hidden="true" />
+                        <span className="text-sm font-semibold text-content">
+                          {t('settings.notificationPermission')}
+                        </span>
+                        {permissionBadge}
+                      </div>
+                      {permission !== 'granted' && permission !== 'unsupported' && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void requestPermission()}
+                        >
+                          {t('settings.requestPermission')}
+                        </Button>
+                      )}
+                    </div>
+                    {permission === 'denied' && (
+                      <p className="text-xs text-expense-700 dark:text-expense-400">
+                        {t('settings.permissionDeniedHint')}
+                      </p>
+                    )}
+                    <Switch
+                      checked={settings.notificationsEnabled}
+                      disabled={notificationSaving}
+                      onCheckedChange={(checked) => void toggleNotifications(checked)}
+                      label={t('settings.notificationsEnable')}
+                      description={t('settings.notificationsEnableHint')}
+                    />
+                    <Switch
+                      checked={settings.dueDateRemindersEnabled}
+                      disabled={notificationSaving || !settings.notificationsEnabled}
+                      onCheckedChange={(checked) =>
+                        void saveNotificationToggle({ dueDateRemindersEnabled: checked })
+                      }
+                      label={t('settings.dueReminders')}
+                      description={t('settings.dueRemindersHint')}
+                    />
+                    <Switch
+                      checked={settings.budgetAlertsEnabled}
+                      disabled={notificationSaving || !settings.notificationsEnabled}
+                      onCheckedChange={(checked) =>
+                        void saveNotificationToggle({ budgetAlertsEnabled: checked })
+                      }
+                      label={t('settings.budgetAlerts')}
+                      description={t('settings.budgetAlertsHint')}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Clock3 className="h-5 w-5 text-warning-500" aria-hidden="true" />
+                      {t('settings.security')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.securityDescription')}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-5">
+                    <div className="flex flex-wrap items-end gap-3">
+                      <Select
+                        id="idle-timeout"
+                        label={t('settings.idleTimeout')}
+                        hint={t('settings.idleTimeoutHint')}
+                        value={String(idleTimeout)}
+                        onChange={(event) => setIdleDraft(Number(event.target.value))}
+                        options={[1, 5, 15, 30, 60].map((minutes) => ({
+                          value: String(minutes),
+                          label: t('settings.minutes', { count: minutes }),
+                        }))}
+                        containerClassName="min-w-48 flex-1"
+                      />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={idleSaving}
+                        disabled={settings.idleTimeoutMinutes === idleTimeout}
+                        onClick={() => void saveIdleTimeout()}
+                      >
+                        {t('settings.save')}
+                      </Button>
+                    </div>
+                    <div className="rounded-2xl border border-line p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <LockKeyhole className="h-5 w-5 text-brand-500" aria-hidden="true" />
+                          <div>
+                            <p className="flex items-center gap-2 text-sm font-semibold text-content">
+                              {t('settings.appLock')}
+                              {settings.appLockEnabled && (
+                                <Badge variant="success" size="sm">
+                                  {t('settings.appLockActive')}
+                                </Badge>
+                              )}
+                            </p>
+                            <p className="mt-1 text-xs text-content-muted">
+                              {t('settings.appLockDescription')}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button variant="secondary" size="sm" onClick={openLockPin}>
+                            {settings.appLockEnabled
+                              ? t('settings.setPin')
+                              : t('settings.appLockEnable')}
+                          </Button>
+                          {settings.appLockEnabled && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setLockDisablePin('');
+                                setLockDisableOpen(true);
+                              }}
+                            >
+                              {t('settings.disableAppLock')}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="mt-3 text-xs text-content-muted">
+                        {t('settings.appLockEnableHint')}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-muted p-4">
+                      <div className="flex items-center gap-3">
+                        <ShieldCheck className="h-5 w-5 text-income-700" aria-hidden="true" />
+                        <div>
+                          <p className="text-sm font-semibold text-content">
+                            {t('settings.localProtection')}
+                          </p>
+                          <p className="mt-1 text-xs text-content-muted">
+                            {t('settings.localProtectionDescription')}
+                          </p>
+                        </div>
+                      </div>
+                      <Badge variant="success">{t('settings.appLockActive')}</Badge>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Smartphone className="h-5 w-5 text-brand-500" aria-hidden="true" />
+                      {t('settings.installSection')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.installHint')}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
                     <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setLockDisablePin('');
-                        setLockDisableOpen(true);
-                      }}
+                      variant="primary"
+                      fullWidth
+                      disabled={!installPrompt.available || installPrompt.installed}
+                      leftIcon={<Download className="h-4 w-4" aria-hidden="true" />}
+                      onClick={() => void installPrompt.install()}
                     >
-                      {t('settings.disableAppLock')}
+                      {installPrompt.installed
+                        ? t('settings.installedAlready')
+                        : t('settings.installNow')}
                     </Button>
-                  )}
-                </div>
+                    {!installPrompt.available && !installPrompt.installed && (
+                      <p className="text-xs text-content-muted">
+                        {t('settings.installUnavailable')}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface-muted p-4">
+                      <div>
+                        <p className="text-sm font-semibold text-content">{t('settings.about')}</p>
+                        <p className="mt-1 text-xs text-content-muted">
+                          {t('settings.aboutDescription')}
+                        </p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        rightIcon={<ArrowUpRight className="h-4 w-4" aria-hidden="true" />}
+                        onClick={() => navigate('/settings/about')}
+                      >
+                        {t('settings.openAbout')}
+                      </Button>
+                    </div>
+                    <Button
+                      variant="danger"
+                      fullWidth
+                      leftIcon={<LogOut className="h-4 w-4" aria-hidden="true" />}
+                      onClick={signOut}
+                    >
+                      {t('auth.logout')}
+                    </Button>
+                  </CardContent>
+                </Card>
               </div>
-              <p className="mt-3 text-xs text-content-muted">{t('settings.appLockEnableHint')}</p>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-muted p-4">
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="h-5 w-5 text-income-700" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-semibold text-content">
-                    {t('settings.localProtection')}
-                  </p>
-                  <p className="mt-1 text-xs text-content-muted">
-                    {t('settings.localProtectionDescription')}
-                  </p>
-                </div>
+            ),
+          },
+          {
+            value: 'data',
+            label: t('settings.tabs.data'),
+            content: (
+              <div className="grid gap-6">
+                <DataPageRoute embedded />
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Database className="h-5 w-5 text-income-500" aria-hidden="true" />
+                      {t('settings.data')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.dataDescription')}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="rounded-2xl bg-surface-muted p-4 text-sm">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+                        {t('settings.lastBackup')}
+                      </p>
+                      <p className="mt-1 font-semibold text-content">
+                        {settings.lastBackupAt
+                          ? money.formatDate(settings.lastBackupAt)
+                          : t('settings.neverBackedUp')}
+                      </p>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Button
+                        variant="secondary"
+                        leftIcon={<Download className="h-4 w-4" aria-hidden="true" />}
+                        loading={busy === 'backup'}
+                        disabled={busy != null && busy !== 'backup'}
+                        onClick={() => void exportBackup()}
+                      >
+                        {t('settings.exportBackup')}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        leftIcon={<Upload className="h-4 w-4" aria-hidden="true" />}
+                        loading={busy === 'restore'}
+                        disabled={busy != null}
+                        onClick={() => restoreInputRef.current?.click()}
+                      >
+                        {t('settings.restoreBackup')}
+                      </Button>
+                    </div>
+                    <p className="text-xs text-content-muted">{t('settings.exportBackupHint')}</p>
+                    <input
+                      ref={restoreInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      className="sr-only"
+                      onChange={(event) => void pickBackup(event)}
+                    />
+                    <div className="rounded-2xl border border-expense-200 bg-expense-50/60 p-4 dark:border-expense-500/30 dark:bg-expense-500/10">
+                      <p className="text-sm font-semibold text-expense-800 dark:text-expense-200">
+                        {t('settings.deleteAll')}
+                      </p>
+                      <p className="mt-1 text-xs text-expense-700/80 dark:text-expense-200/80">
+                        {t('settings.deleteAllHint')}
+                      </p>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        className="mt-3"
+                        leftIcon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                        loading={busy === 'delete'}
+                        onClick={() => setDeleteStage(1)}
+                      >
+                        {t('settings.deleteAll')}
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
               </div>
-              <Badge variant="success">{t('settings.appLockActive')}</Badge>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Database className="h-5 w-5 text-income-500" aria-hidden="true" />
-              {t('settings.data')}
-            </CardTitle>
-            <CardDescription>{t('settings.dataDescription')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="rounded-2xl bg-surface-muted p-4 text-sm">
-              <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                {t('settings.lastBackup')}
-              </p>
-              <p className="mt-1 font-semibold text-content">
-                {settings.lastBackupAt
-                  ? money.formatDate(settings.lastBackupAt)
-                  : t('settings.neverBackedUp')}
-              </p>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Button
-                variant="secondary"
-                leftIcon={<Download className="h-4 w-4" aria-hidden="true" />}
-                loading={busy === 'backup'}
-                disabled={busy != null && busy !== 'backup'}
-                onClick={() => void exportBackup()}
-              >
-                {t('settings.exportBackup')}
-              </Button>
-              <Button
-                variant="secondary"
-                leftIcon={<Upload className="h-4 w-4" aria-hidden="true" />}
-                loading={busy === 'restore'}
-                disabled={busy != null}
-                onClick={() => restoreInputRef.current?.click()}
-              >
-                {t('settings.restoreBackup')}
-              </Button>
-            </div>
-            <p className="text-xs text-content-muted">{t('settings.exportBackupHint')}</p>
-            <input
-              ref={restoreInputRef}
-              type="file"
-              accept="application/json,.json"
-              className="sr-only"
-              onChange={(event) => void pickBackup(event)}
-            />
-            <div className="rounded-2xl border border-expense-200 bg-expense-50/60 p-4 dark:border-expense-500/30 dark:bg-expense-500/10">
-              <p className="text-sm font-semibold text-expense-800 dark:text-expense-200">
-                {t('settings.deleteAll')}
-              </p>
-              <p className="mt-1 text-xs text-expense-700/80 dark:text-expense-200/80">
-                {t('settings.deleteAllHint')}
-              </p>
-              <Button
-                variant="danger"
-                size="sm"
-                className="mt-3"
-                leftIcon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-                loading={busy === 'delete'}
-                onClick={() => setDeleteStage(1)}
-              >
-                {t('settings.deleteAll')}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Smartphone className="h-5 w-5 text-brand-500" aria-hidden="true" />
-              {t('settings.installSection')}
-            </CardTitle>
-            <CardDescription>{t('settings.installHint')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Button
-              variant="primary"
-              fullWidth
-              disabled={!installPrompt.available || installPrompt.installed}
-              leftIcon={<Download className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => void installPrompt.install()}
-            >
-              {installPrompt.installed ? t('settings.installedAlready') : t('settings.installNow')}
-            </Button>
-            {!installPrompt.available && !installPrompt.installed && (
-              <p className="text-xs text-content-muted">{t('settings.installUnavailable')}</p>
-            )}
-            <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface-muted p-4">
-              <div>
-                <p className="text-sm font-semibold text-content">{t('settings.about')}</p>
-                <p className="mt-1 text-xs text-content-muted">{t('settings.aboutDescription')}</p>
+            ),
+          },
+          {
+            value: 'currency',
+            label: t('settings.tabs.currency'),
+            content: (
+              <div className="grid gap-6">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Languages className="h-5 w-5 text-brand-500" aria-hidden="true" />
+                      {t('auth.language')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.languageDescription')}</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <LanguageSwitcher
+                      onChange={(locale) => {
+                        void saveLanguage(locale).catch(() =>
+                          toast.error(t('settings.saveFailed')),
+                        );
+                      }}
+                    />
+                  </CardContent>
+                </Card>
+                <ExchangeRatesPage embedded />
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                rightIcon={<ArrowUpRight className="h-4 w-4" aria-hidden="true" />}
-                onClick={() => navigate('/settings/about')}
-              >
-                {t('settings.openAbout')}
-              </Button>
-            </div>
-            <Button
-              variant="danger"
-              fullWidth
-              leftIcon={<LogOut className="h-4 w-4" aria-hidden="true" />}
-              onClick={signOut}
-            >
-              {t('auth.logout')}
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+            ),
+          },
+        ]}
+      />
 
       <Dialog
         open={profileOpen}

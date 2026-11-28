@@ -4,6 +4,8 @@ import {
   calculateWalletBalanceMinor,
   calculateWalletBalances,
   getTransactionWalletImpactMinor,
+  isCashflowTransaction,
+  isEditableTransaction,
 } from './balances';
 import type { SavingsGoal, SavingsGoalContribution, Transaction, Wallet } from '@/types';
 
@@ -113,6 +115,21 @@ describe('wallet balance calculations', () => {
         transaction({ type: 'transfer', transferLeg: 'destination', amountMinor: 30_000 }),
       ),
     ).toBe(30_000);
+  });
+
+  it('applies debt ledger legs to wallet balances but never to cash flow', () => {
+    const account = wallet('wallet-1', 265_512);
+    const records = [
+      transaction({ type: 'debt_out', amountMinor: 51_000 }),
+      transaction({ type: 'debt_in', amountMinor: 53_000 }),
+    ];
+    expect(calculateWalletBalanceMinor(account, records)).toBe(267_512);
+    expect(isCashflowTransaction(records[0]!)).toBe(false);
+    expect(isCashflowTransaction(records[1]!)).toBe(false);
+    expect(isEditableTransaction(records[0]!)).toBe(false);
+    expect(isCashflowTransaction(transaction({ type: 'income' }))).toBe(true);
+    expect(isCashflowTransaction(transaction({ type: 'expense' }))).toBe(true);
+    expect(isCashflowTransaction(transaction({ type: 'transfer' }))).toBe(false);
   });
 });
 

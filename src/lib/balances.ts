@@ -1,14 +1,38 @@
-import type { SavingsGoal, SavingsGoalContribution, Transaction, Wallet } from '@/types';
+import type {
+  CashflowTransactionType,
+  EditableTransactionType,
+  SavingsGoal,
+  SavingsGoalContribution,
+  Transaction,
+  Wallet,
+} from '@/types';
 
 export function isPostedTransaction(transaction: Transaction): boolean {
   return transaction.status === 'cleared' && transaction.deletedAt == null;
 }
 
+/** Cash-flow entries exclude transfers and debt ledger movements (principal, borrowing, lending). */
+export function isCashflowTransaction(
+  transaction: Transaction,
+): transaction is Transaction & { type: CashflowTransactionType } {
+  return transaction.type === 'income' || transaction.type === 'expense';
+}
+
+export function isEditableTransaction(
+  transaction: Transaction,
+): transaction is Transaction & { type: EditableTransactionType } {
+  return (
+    transaction.type === 'income' ||
+    transaction.type === 'expense' ||
+    transaction.type === 'transfer'
+  );
+}
+
 export function getTransactionWalletImpactMinor(transaction: Transaction): number {
   if (!isPostedTransaction(transaction)) return 0;
   const amount = transaction.walletAmountMinor ?? transaction.amountMinor;
-  if (transaction.type === 'income') return amount;
-  if (transaction.type === 'expense') return -amount;
+  if (transaction.type === 'income' || transaction.type === 'debt_in') return amount;
+  if (transaction.type === 'expense' || transaction.type === 'debt_out') return -amount;
   return transaction.transferLeg === 'destination' ? amount : -amount;
 }
 

@@ -28,7 +28,15 @@ export const defaultWalletSeeds: Array<
   },
 ];
 
+export const DEBT_PROFIT_CATEGORY_NAME = 'defaults.categories.debtProfit';
+
 export const defaultCategorySeeds: Array<Pick<Category, 'name' | 'kind' | 'color' | 'icon'>> = [
+  {
+    name: DEBT_PROFIT_CATEGORY_NAME,
+    kind: 'income',
+    color: '#0ea5e9',
+    icon: 'chart',
+  },
   { name: 'defaults.categories.salary', kind: 'income', color: '#10b981', icon: 'briefcase' },
   { name: 'defaults.categories.freelance', kind: 'income', color: '#14b8a6', icon: 'laptop' },
   { name: 'defaults.categories.investment', kind: 'income', color: '#6366f1', icon: 'chart' },
@@ -71,6 +79,32 @@ const legacyCategoryNames: Record<string, string> = {
 
 export function getDefaultLabel(name: string, t: TFunction): string {
   return name.startsWith('defaults.') ? t(name) : name;
+}
+
+export async function ensureDebtProfitCategory(userId: string): Promise<Category> {
+  const categories = await db.categories
+    .where('userId')
+    .equals(userId)
+    .filter((category) => !category.deletedAt)
+    .toArray();
+  const existing = categories.find(
+    (category) => category.isSystem && category.name === DEBT_PROFIT_CATEGORY_NAME,
+  );
+  if (existing) return existing;
+  const now = new Date().toISOString();
+  const category: Category = {
+    id: crypto.randomUUID(),
+    userId,
+    name: DEBT_PROFIT_CATEGORY_NAME,
+    kind: 'income',
+    color: '#0ea5e9',
+    icon: 'chart',
+    isSystem: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.categories.add(category);
+  return category;
 }
 
 export async function migrateDefaultLabels(userId: string): Promise<void> {

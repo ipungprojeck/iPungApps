@@ -30,13 +30,14 @@ import { Select } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useMoney } from '@/hooks/useMoney';
+import { isEditableTransaction } from '@/lib/balances';
 import { getCurrencyFractionDigits } from '@/lib/currency';
 import { getLocalDateKey } from '@/lib/date-time';
 import { getDefaultLabel } from '@/lib/defaults';
 import { getFinanceErrorMessage } from '@/lib/finance-errors';
 import { deleteTransaction, restoreTransactions } from '@/lib/transaction-service';
 import { useAuthStore } from '@/store/authStore';
-import type { Category, Transaction, TransactionType, Wallet } from '@/types';
+import type { Category, EditableTransactionType, Transaction, Wallet } from '@/types';
 import { cn } from '@/lib/utils';
 import { TransactionEditor } from './TransactionEditor';
 
@@ -107,7 +108,10 @@ const TransactionRow = forwardRef<
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const reduceMotion = useReducedMotion();
   const [swiped, setSwiped] = useState(false);
-  const Icon = typeIcons[transaction.type];
+  const rowType: EditableTransactionType = isEditableTransaction(transaction)
+    ? transaction.type
+    : 'expense';
+  const Icon = typeIcons[rowType];
   const walletName = wallet ? getDefaultLabel(wallet.name, t) : t('transactions.unknownWallet');
   const categoryName = category
     ? getDefaultLabel(category.name, t)
@@ -153,7 +157,7 @@ const TransactionRow = forwardRef<
         <span
           className={cn(
             'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11',
-            typeTones[transaction.type],
+            typeTones[rowType],
           )}
         >
           <Icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
@@ -243,7 +247,7 @@ const TransactionRow = forwardRef<
   );
 });
 
-export default function TransactionsPage() {
+export default function TransactionsPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const money = useMoney();
@@ -251,7 +255,7 @@ export default function TransactionsPage() {
   const [editor, setEditor] = useState<{
     transactionId?: string | undefined;
     transferGroupId?: string | undefined;
-    type: TransactionType;
+    type: EditableTransactionType;
   } | null>(null);
   const [deleting, setDeleting] = useState<Transaction | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -321,6 +325,7 @@ export default function TransactionsPage() {
     const minimum = filters.amountMin == null ? null : Math.round(filters.amountMin * factor);
     const maximum = filters.amountMax == null ? null : Math.round(filters.amountMax * factor);
     const records = (data?.transactions ?? []).filter((transaction) => {
+      if (transaction.type === 'debt_out' || transaction.type === 'debt_in') return false;
       if (transaction.transferLeg === 'destination') return false;
       if (filters.type !== 'all' && transaction.type !== filters.type) return false;
       if (filters.walletId && transaction.walletId !== filters.walletId) return false;
@@ -418,22 +423,38 @@ export default function TransactionsPage() {
   if (!user) return null;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-      <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600 dark:text-brand-300">
-            {t('common.workspace')}
-          </p>
-          <h1 className="mt-2 text-title text-content">{t('navigation.transactions')}</h1>
-          <p className="mt-2 text-sm text-content-muted">{t('transactions.description')}</p>
+    <div
+      className={cn(
+        'w-full min-w-0',
+        embedded ? 'min-w-0' : 'mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10',
+      )}
+    >
+      {embedded ? (
+        <div className="mb-4 flex justify-end">
+          <Button
+            leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setEditor({ type: 'expense' })}
+          >
+            {t('transactions.add')}
+          </Button>
         </div>
-        <Button
-          leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
-          onClick={() => setEditor({ type: 'expense' })}
-        >
-          {t('transactions.add')}
-        </Button>
-      </header>
+      ) : (
+        <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600 dark:text-brand-300">
+              {t('common.workspace')}
+            </p>
+            <h1 className="mt-2 text-title text-content">{t('navigation.transactions')}</h1>
+            <p className="mt-2 text-sm text-content-muted">{t('transactions.description')}</p>
+          </div>
+          <Button
+            leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setEditor({ type: 'expense' })}
+          >
+            {t('transactions.add')}
+          </Button>
+        </header>
+      )}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2">
         <Card className="p-5">
@@ -633,14 +654,15 @@ export default function TransactionsPage() {
                             ? walletMap.get(transaction.destinationWalletId)
                             : undefined
                         }
-                        onEdit={() =>
+                        onEdit={() => {
+                          if (!isEditableTransaction(transaction)) return;
                           setEditor({
                             transactionId:
                               transaction.type === 'transfer' ? undefined : transaction.id,
                             transferGroupId: transaction.transferGroupId,
                             type: transaction.type,
-                          })
-                        }
+                          });
+                        }}
                         onDelete={() => setDeleting(transaction)}
                       />
                     ))}

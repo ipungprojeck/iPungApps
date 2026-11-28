@@ -1,10 +1,10 @@
-import type { TransactionType } from '@/types';
+import type { CashflowTransactionType, TransactionType } from '@/types';
 import type { TimeBucket } from '@/lib/periods';
 
 export interface ReportTransaction {
   id: string;
   date: string;
-  type: TransactionType;
+  type: CashflowTransactionType;
   amountMinor: number;
   categoryId?: string | undefined;
   walletId: string;
@@ -74,7 +74,6 @@ export function buildTrend(
     buckets.map((bucket) => [bucket.key, { key: bucket.key, incomeMinor: 0, expenseMinor: 0 }]),
   );
   for (const entry of entries) {
-    if (entry.type === 'transfer') continue;
     const bucket = buckets.find(
       (candidate) => entry.date >= candidate.start && entry.date <= candidate.end,
     );

@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { MotionConfig } from 'framer-motion';
 import {
   ChevronRight,
   LogOut,
@@ -23,13 +23,19 @@ import { useAuthStore } from '@/store/authStore';
 import { Button } from '@/components/ui/Button';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
-import { PreferenceControls } from '@/components/ui/PreferenceSelectors';
 import type { ThemePreference } from '@/types';
 import { DebtNotifications } from '@/features/debts/DebtNotifications';
 import { InstallPromptBanner } from './InstallPromptBanner';
-import { navigation } from './navigation';
+import {
+  mobilePrimaryNavigation,
+  navigation,
+  navigationGroups,
+  type NavigationItem,
+} from './navigation';
 
 const ShellOverlays = lazy(() => import('./ShellOverlays'));
+
+const showDesignSystem = import.meta.env.DEV;
 
 function SidebarLink({
   to,
@@ -37,20 +43,17 @@ function SidebarLink({
   icon: Icon,
   end,
   collapsed,
-  onNavigate,
 }: {
   to: string;
   label: string;
-  icon: typeof SwatchBook;
+  icon: NavigationItem['icon'];
   end: boolean;
   collapsed: boolean;
-  onNavigate?: (() => void) | undefined;
 }) {
   return (
     <NavLink
       to={to}
       end={end}
-      onClick={onNavigate}
       aria-label={label}
       title={label}
       className={({ isActive }) =>
@@ -123,23 +126,32 @@ function SidebarContent({ collapsed }: { collapsed: boolean }) {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
-        {!collapsed && (
-          <p className="mb-3 hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-content-subtle lg:block">
-            {t('common.workspace')}
-          </p>
-        )}
-        <nav className="space-y-1.5" aria-label={t('common.primaryNavigation')}>
-          {navigation.map(({ to, labelKey, icon, end }) => (
-            <SidebarLink
-              key={to}
-              to={to}
-              label={t(labelKey)}
-              icon={icon}
-              end={end}
-              collapsed={collapsed}
-            />
+        <div className="space-y-5">
+          {navigationGroups.map((group, index) => (
+            <div
+              key={group.labelKey}
+              className={cn(index > 0 && 'border-t border-line-subtle pt-4 lg:border-0 lg:pt-0')}
+            >
+              {!collapsed && (
+                <p className="mb-2 hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-content-subtle lg:block">
+                  {t(group.labelKey)}
+                </p>
+              )}
+              <nav className="space-y-1.5" aria-label={t(group.labelKey)}>
+                {group.items.map(({ to, labelKey, icon, end }) => (
+                  <SidebarLink
+                    key={to}
+                    to={to}
+                    label={t(labelKey)}
+                    icon={icon}
+                    end={end}
+                    collapsed={collapsed}
+                  />
+                ))}
+              </nav>
+            </div>
           ))}
-        </nav>
+        </div>
       </div>
 
       <div className="shrink-0 border-t border-line p-3">
@@ -171,13 +183,15 @@ function SidebarContent({ collapsed }: { collapsed: boolean }) {
             <LogOut className="h-4 w-4" aria-hidden="true" />
           </Button>
         )}
-        <SidebarLink
-          to="/design-system"
-          label={t('navigation.designSystem')}
-          icon={SwatchBook}
-          end={false}
-          collapsed={collapsed}
-        />
+        {showDesignSystem && (
+          <SidebarLink
+            to="/design-system"
+            label={t('navigation.designSystem')}
+            icon={SwatchBook}
+            end={false}
+            collapsed={collapsed}
+          />
+        )}
         {!collapsed && (
           <div className="mt-3 hidden rounded-2xl border border-line bg-surface-muted/60 p-3 lg:block">
             <div className="mb-3 flex items-center gap-2 text-xs font-medium text-content-muted">
@@ -203,17 +217,23 @@ function SidebarContent({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+const bottomBarItemClass =
+  'flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-semibold transition-colors duration-200 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 motion-reduce:transform-none motion-reduce:transition-none';
+
 function MobileBottomNavigation({
   menuOpen,
+  moreActive,
   onOpenMenu,
   onOpenQuickAdd,
 }: {
   menuOpen: boolean;
+  moreActive: boolean;
   onOpenMenu: () => void;
   onOpenQuickAdd: () => void;
 }) {
   const { t } = useTranslation();
-  const items = navigation.filter((item) => ['/', '/transactions', '/wallets'].includes(item.to));
+  const bottomLabel = (to: string, labelKey: string) =>
+    to === '/debts' ? t('navigation.debtsShort') : t(labelKey);
 
   return (
     <nav
@@ -225,7 +245,7 @@ function MobileBottomNavigation({
         style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
       >
         <div className="mx-auto grid max-w-md grid-cols-5 items-end">
-          {items.slice(0, 2).map(({ to, labelKey, icon: Icon, end }) => (
+          {mobilePrimaryNavigation.slice(0, 2).map(({ to, labelKey, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -233,7 +253,7 @@ function MobileBottomNavigation({
               aria-label={t(labelKey)}
               className={({ isActive }) =>
                 cn(
-                  'flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-semibold transition-colors duration-200 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 motion-reduce:transform-none motion-reduce:transition-none',
+                  bottomBarItemClass,
                   isActive
                     ? 'text-brand-700 dark:text-brand-300'
                     : 'text-content-muted hover:text-content',
@@ -243,7 +263,9 @@ function MobileBottomNavigation({
               {({ isActive }) => (
                 <>
                   <Icon className="h-5 w-5" strokeWidth={isActive ? 2.4 : 2} aria-hidden="true" />
-                  <span className="max-w-full truncate px-1">{t(labelKey)}</span>
+                  <span className="w-full truncate text-center leading-tight">
+                    {bottomLabel(to, labelKey)}
+                  </span>
                 </>
               )}
             </NavLink>
@@ -260,7 +282,7 @@ function MobileBottomNavigation({
             </Button>
           </div>
 
-          {items.slice(2).map(({ to, labelKey, icon: Icon, end }) => (
+          {mobilePrimaryNavigation.slice(2).map(({ to, labelKey, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -268,24 +290,36 @@ function MobileBottomNavigation({
               aria-label={t(labelKey)}
               className={({ isActive }) =>
                 cn(
-                  'flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-semibold transition-colors duration-200 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 motion-reduce:transform-none motion-reduce:transition-none',
+                  bottomBarItemClass,
                   isActive
                     ? 'text-brand-700 dark:text-brand-300'
                     : 'text-content-muted hover:text-content',
                 )
               }
             >
-              <Icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
-              <span className="max-w-full truncate px-1">{t(labelKey)}</span>
+              {({ isActive }) => (
+                <>
+                  <Icon className="h-5 w-5" strokeWidth={isActive ? 2.4 : 2} aria-hidden="true" />
+                  <span className="w-full truncate text-center leading-tight">
+                    {bottomLabel(to, labelKey)}
+                  </span>
+                </>
+              )}
             </NavLink>
           ))}
 
           <button
             type="button"
             onClick={onOpenMenu}
-            aria-label={t('shell.menu')}
+            aria-label={t('shell.more')}
             aria-expanded={menuOpen}
-            className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-semibold text-content-muted transition-colors duration-200 hover:text-content active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 motion-reduce:transform-none motion-reduce:transition-none"
+            aria-controls="mobile-navigation"
+            className={cn(
+              bottomBarItemClass,
+              moreActive || menuOpen
+                ? 'text-brand-700 dark:text-brand-300'
+                : 'text-content-muted hover:text-content',
+            )}
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
             <span className="max-w-full truncate px-1">{t('shell.more')}</span>
@@ -300,7 +334,6 @@ export function AppLayout() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const reduceMotion = useReducedMotion();
   const sidebarCollapsed = useUIStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUIStore((state) => state.toggleSidebar);
   const user = useAuthStore((state) => state.user);
@@ -312,6 +345,10 @@ export function AppLayout() {
   const quickAddOpen = quickAddOverlay.open && quickAddOverlay.routeKey === location.key;
   const setMobileMenuOpen = (open: boolean) => setMenuOverlay({ open, routeKey: location.key });
   const setQuickAddOpen = (open: boolean) => setQuickAddOverlay({ open, routeKey: location.key });
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   const handleThemeChange = (theme: ThemePreference) => {
     void saveTheme(theme).catch(() => toast.error(t('settings.saveFailed')));
@@ -348,6 +385,11 @@ export function AppLayout() {
           : currentItem
             ? t(currentItem.labelKey)
             : t('common.workspace');
+  const moreActive =
+    currentItem !== undefined &&
+    !mobilePrimaryNavigation.some((item) =>
+      item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
+    );
 
   return (
     <MotionConfig reducedMotion="user">
@@ -383,14 +425,18 @@ export function AppLayout() {
         </aside>
 
         <div className={cn('min-w-0 md:pl-20', sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-[17rem]')}>
-          <header className="glass sticky top-0 z-30 flex h-16 min-w-0 items-center justify-between gap-3 border-b border-line px-4 sm:px-6 md:h-20 lg:px-8">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="md:hidden">
+          <header className="glass sticky top-0 z-30 flex h-16 w-full min-w-0 items-center gap-3 border-b border-line px-4 sm:px-6 md:h-20 lg:px-8">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="shrink-0 md:hidden">
                 <Logo compact />
               </div>
-              <div className="min-w-0 md:hidden">
-                <p className="truncate text-sm font-semibold text-content">{pageTitle}</p>
-                <p className="truncate text-[11px] text-content-muted">{t('common.workspace')}</p>
+              <div className="min-w-0 flex-1 md:hidden">
+                <p className="line-clamp-2 text-sm font-semibold leading-snug text-content">
+                  {pageTitle}
+                </p>
+                <p className="break-words text-[11px] leading-snug text-content-muted">
+                  {t('common.workspace')}
+                </p>
               </div>
               <div className="hidden min-w-0 items-center gap-2 text-sm md:flex">
                 <span className="font-semibold text-content">{t('common.appName')}</span>
@@ -399,12 +445,11 @@ export function AppLayout() {
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
-              <PreferenceControls compact />
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <Button
                 variant="ghost"
                 size="icon"
-                className="hidden text-content-muted sm:inline-flex"
+                className="hidden text-content-muted md:inline-flex"
                 aria-label={t('common.search')}
                 title={t('common.search')}
                 onClick={() => navigate('/transactions')}
@@ -425,7 +470,7 @@ export function AppLayout() {
               <button
                 type="button"
                 onClick={() => navigate('/settings')}
-                className="ml-1 hidden h-11 w-11 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-brand-700 ring-2 ring-surface transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 active:scale-95 sm:flex dark:text-brand-200 motion-reduce:transform-none"
+                className="ml-1 hidden h-11 w-11 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-brand-700 ring-2 ring-surface transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 active:scale-95 md:flex dark:text-brand-200 motion-reduce:transform-none"
                 aria-label={t('auth.openProfile')}
                 title={user?.displayName ?? t('common.profile')}
               >
@@ -451,24 +496,15 @@ export function AppLayout() {
             className="min-h-[calc(100vh-4rem)] min-w-0 pb-32 outline-none md:min-h-[calc(100vh-5rem)] md:pb-10"
           >
             <InstallPromptBanner />
-            <AnimatePresence initial={false} mode="sync">
-              <motion.div
-                key={location.pathname}
-                data-page-transition
-                className="min-w-0"
-                initial={reduceMotion ? false : { opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduceMotion ? {} : { opacity: 0, y: -8 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <Outlet />
-              </motion.div>
-            </AnimatePresence>
+            <div key={location.pathname} className="page-enter min-w-0">
+              <Outlet />
+            </div>
           </main>
         </div>
 
         <MobileBottomNavigation
           menuOpen={mobileMenuOpen}
+          moreActive={moreActive}
           onOpenMenu={() => setMobileMenuOpen(true)}
           onOpenQuickAdd={() => setQuickAddOpen(true)}
         />

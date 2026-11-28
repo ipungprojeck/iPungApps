@@ -57,14 +57,24 @@ export function getDaysUntilDue(dueDate: string, today: string): number {
   return Math.round((due.getTime() - current.getTime()) / 86_400_000);
 }
 
-export function isDebtDueSoon(debt: Debt, today: string): boolean {
-  if (!debt.dueDate || debt.outstandingAmountMinor <= 0) return false;
+export function isDebtDueSoon(
+  debt: Debt,
+  today: string,
+  payments: readonly DebtPayment[] = [],
+): boolean {
+  if (!debt.dueDate || getDebtBalance(debt, payments).outstandingMinor <= 0) return false;
   const days = getDaysUntilDue(debt.dueDate, today);
   return days >= 0 && days <= DEBT_DUE_SOON_DAYS;
 }
 
-export function isDebtOverdue(debt: Debt, today: string): boolean {
-  return Boolean(debt.dueDate && debt.dueDate < today && debt.outstandingAmountMinor > 0);
+export function isDebtOverdue(
+  debt: Debt,
+  today: string,
+  payments: readonly DebtPayment[] = [],
+): boolean {
+  return Boolean(
+    debt.dueDate && debt.dueDate < today && getDebtBalance(debt, payments).outstandingMinor > 0,
+  );
 }
 
 export function getMaxPaymentMinor(

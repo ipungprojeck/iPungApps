@@ -39,7 +39,7 @@ function parseLocalizedRate(value: string, intlLocale: string): number {
   return Number(`${integer || '0'}.${fraction || '0'}`);
 }
 
-export default function ExchangeRatesPage() {
+export default function ExchangeRatesPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
@@ -164,25 +164,35 @@ export default function ExchangeRatesPage() {
   if (!user || !settings) return null;
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="mb-5 -ml-2"
-        leftIcon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />}
-        onClick={() => navigate('/settings')}
-      >
-        {t('settings.backToSettings')}
-      </Button>
-      <header className="mb-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600 dark:text-brand-300">
-          {t('settings.currency')}
-        </p>
-        <h1 className="mt-2 text-title text-content">{t('exchangeRates.title')}</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-content-muted">
-          {t('exchangeRates.description')}
-        </p>
-      </header>
+    <div
+      className={
+        embedded
+          ? 'grid min-w-0 gap-6'
+          : 'mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10'
+      }
+    >
+      {!embedded && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mb-5 -ml-2"
+          leftIcon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />}
+          onClick={() => navigate('/settings')}
+        >
+          {t('settings.backToSettings')}
+        </Button>
+      )}
+      {!embedded && (
+        <header className="mb-8">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600 dark:text-brand-300">
+            {t('settings.currency')}
+          </p>
+          <h1 className="mt-2 text-title text-content">{t('exchangeRates.title')}</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-content-muted">
+            {t('exchangeRates.description')}
+          </p>
+        </header>
+      )}
 
       <div className="grid gap-6">
         <Card>

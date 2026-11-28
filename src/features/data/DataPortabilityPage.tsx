@@ -27,6 +27,8 @@ import type { Category, Transaction, Wallet } from '@/types';
 
 export interface DataPortabilityPageProps {
   onImport: (records: PreparedTransaction[]) => void | Promise<unknown>;
+  /** Renders inside Settings > Data: drops the page shell and hero header. */
+  embedded?: boolean;
 }
 
 interface PortabilityData {
@@ -159,7 +161,10 @@ function NoticeMessage({ notice }: { notice: Notice }) {
   );
 }
 
-export default function DataPortabilityPage({ onImport }: DataPortabilityPageProps) {
+export default function DataPortabilityPage({
+  onImport,
+  embedded = false,
+}: DataPortabilityPageProps) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const userId = user?.id;
@@ -299,13 +304,19 @@ export default function DataPortabilityPage({ onImport }: DataPortabilityPagePro
   }));
 
   return (
-    <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-      <header className="mb-8 min-w-0">
-        <h1 className="break-words text-title text-content">{t('data.title')}</h1>
-        <p className="mt-2 max-w-2xl break-words text-sm leading-relaxed text-content-muted">
-          {t('data.description')}
-        </p>
-      </header>
+    <div
+      className={
+        embedded ? 'min-w-0' : 'mx-auto w-full min-w-0 max-w-5xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10'
+      }
+    >
+      {!embedded && (
+        <header className="mb-8 min-w-0">
+          <h1 className="break-words text-title text-content">{t('data.title')}</h1>
+          <p className="mt-2 max-w-2xl break-words text-sm leading-relaxed text-content-muted">
+            {t('data.description')}
+          </p>
+        </header>
+      )}
 
       <div className="grid min-w-0 gap-6">
         <Card className="min-w-0">
@@ -586,6 +597,6 @@ export default function DataPortabilityPage({ onImport }: DataPortabilityPagePro
           <NoticeMessage notice={notice} />
         </div>
       )}
-    </main>
+    </div>
   );
 }

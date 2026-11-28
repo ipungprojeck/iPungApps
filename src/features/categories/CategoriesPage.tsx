@@ -186,7 +186,7 @@ function CategoryList({
   );
 }
 
-export default function CategoriesPage() {
+export default function CategoriesPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const [activeKind, setActiveKind] = useState<CategoryKind>('income');
@@ -323,23 +323,42 @@ export default function CategoriesPage() {
   if (!user) return null;
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-5xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-      <header className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-title text-content">{t('categories.title')}</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-content-muted">
-            {t('categories.description')}
-          </p>
+    <div
+      className={
+        embedded
+          ? 'min-w-0'
+          : 'mx-auto w-full min-w-0 max-w-5xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10'
+      }
+    >
+      {embedded ? (
+        <div className="mb-4 flex justify-end">
+          <Button
+            className="w-full sm:w-auto"
+            disabled={busy}
+            leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setCreatingKind(activeKind)}
+          >
+            {t('categories.addCategory')}
+          </Button>
         </div>
-        <Button
-          className="w-full sm:w-auto"
-          disabled={busy}
-          leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
-          onClick={() => setCreatingKind(activeKind)}
-        >
-          {t('categories.addCategory')}
-        </Button>
-      </header>
+      ) : (
+        <header className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-title text-content">{t('categories.title')}</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-content-muted">
+              {t('categories.description')}
+            </p>
+          </div>
+          <Button
+            className="w-full sm:w-auto"
+            disabled={busy}
+            leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setCreatingKind(activeKind)}
+          >
+            {t('categories.addCategory')}
+          </Button>
+        </header>
+      )}
 
       <Tabs<CategoryKind>
         value={activeKind}

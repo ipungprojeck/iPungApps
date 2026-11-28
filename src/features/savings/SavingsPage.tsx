@@ -31,7 +31,7 @@ interface SavingsData {
 type GoalFilter = 'active' | 'completed' | 'archived';
 type StatusAction = { kind: 'archive' | 'complete'; goal: SavingsGoal };
 
-export default function SavingsPage() {
+export default function SavingsPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const [filter, setFilter] = useState<GoalFilter>('active');
@@ -157,6 +157,7 @@ export default function SavingsPage() {
         title={t('savings.title')}
         description={t('savings.description')}
         eyebrow={t('savings.eyebrow')}
+        embedded={embedded}
         actions={
           <Button
             leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}

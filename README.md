@@ -5,16 +5,14 @@ A local-first personal-finance and small-business PWA. Every record lives in the
 ## Features
 
 - **Accounts and wallets** — multiple wallets per currency, custom ordering, archive/restore, per-wallet balances.
-- **Transactions** — income, expense, and transfers between wallets; categories, notes, tags, receipts, soft delete, search and filters.
-- **Recurring transactions** — schedules that post automatically while the app is open, with pause/resume.
-- **Budgets** — monthly or custom ranges per category or wallet, with progress and threshold alerts.
-- **Savings goals** — targets, contributions, progress, and completion states.
+- **Transactions** — income, expense, and transfers between wallets; categories, notes, tags, receipts, soft delete, search and filters. The Transactions page groups the list, recurring schedules, and categories into tabs.
+- **Planning** — monthly or custom budgets and savings goals with progress, threshold alerts, and completion states, grouped into two tabs on one page.
 - **Debts and receivables** — contacts, due dates, partial payments, overdue tracking, and profit on credit sales via an optional cost price (markup). Expected and realized profit are derived from payments.
 - **Buy and sell** — inventory items, sales with paid/pending payments, adjustments, and profit reporting.
 - **Credential vault** — account credentials encrypted at rest with AES-GCM behind a separate Vault PIN, masked values with reveal/copy, and clipboard clearing after 30 seconds.
 - **Reports** — period, wallet, category, and type filters; profit summary, cash flow, category breakdown, debt, and business tabs; CSV, Excel, PDF, and print exports.
 - **Data portability** — full JSON backup and restore, CSV transaction export, guided CSV import with column mapping and duplicate detection, and delete-all-data.
-- **Settings** — language, base and display currency, exchange rates, light/dark/system theme, six accent colors, date/number formats, app lock PIN with idle timeout, and notification preferences.
+- **Settings** — language, base and display currency, exchange rates, light/dark/system theme, six accent colors, date/number formats, app lock PIN with idle timeout, notification preferences, and backup/restore under the Data tab.
 - **PWA** — installable, offline-capable in production builds, with an in-app install prompt.
 
 ## Requirements
@@ -47,12 +45,12 @@ npm run preview
 1. **Create an account.** On first visit, choose Register. The account is stored locally; the password is hashed with PBKDF2-SHA-256 (210,000 iterations, unique 16-byte salt) and never stored in plain text. Save the one-time recovery code shown after registration.
 2. **Add a wallet.** Wallets → New wallet. Pick a currency, opening balance, color, and icon. Every transaction belongs to a wallet.
 3. **Record money.** Use Quick add in the header or the Transactions page. Income and expense need a category; transfers move money between two wallets as linked source/destination legs.
-4. **Set budgets and goals.** Budgets define limits per period; Savings goals track contributions toward a target.
+4. **Plan ahead.** Planning combines budgets and savings goals in one page with two tabs.
 5. **Track credit sales.** Debts & receivables support contacts, due dates, partial payments, and an optional cost price so profit is calculated from the markup.
 6. **Run the business ledger.** Buy & sell records purchases, sales (paid or pending), adjustments, and per-item profit. Pending sales can create linked receivables.
 7. **Store credentials safely.** Business → Vault: set a Vault PIN, then add encrypted account credentials. The vault locks itself and can be locked manually; secrets are revealed only on request and copied values are cleared from the clipboard after 30 seconds.
-8. **Review and export.** Reports offers filters, comparisons, and CSV/Excel/PDF/print output. Data handles JSON backup/restore and CSV import/export.
-9. **Personalize.** Settings changes language, currencies and exchange rates, theme, accent, formats, app lock, and notifications. These preferences travel with the account.
+8. **Review and export.** Reports offers filters, comparisons, and CSV/Excel/PDF/print output. Settings → Data handles JSON backup/restore and CSV import/export.
+9. **Personalize.** Settings → Language & currency changes the app language, currencies, and exchange rates; the General tab covers theme, accent, formats, app lock, and notifications. These preferences travel with the account.
 10. **Back up regularly.** The JSON backup includes all tables and settings. Treat it as sensitive: it contains password hashes and encrypted vault data.
 
 ## Security and privacy
@@ -83,31 +81,28 @@ npm run test:e2e      # Playwright end-to-end suite
 The unit suite covers finance, debt, and business calculations, money/currency helpers, CSV safety, backup validation, crypto, and i18n key parity. The Playwright suite starts its own dev server on `127.0.0.1:5181` and covers:
 
 - `e2e/smoke.spec.ts` — register, income, transfer, backup/restore, invalid backup, language/theme switching, logout, login, and route guards.
-- `e2e/responsive.spec.ts` — six viewport widths across all routes, overflow checks, 44 px target checks, and screenshots in `e2e/artifacts/`.
+- `e2e/responsive.spec.ts` — seven viewport widths (360–1920 px) across all routes, overflow checks, 44 px target checks, and screenshots in `e2e/artifacts/`.
+- `e2e/navigation.spec.ts` — mobile header without truncation or preference selectors, immediate page rendering with scroll reset, grouped “More” drawer, notification sheet/popover viewport bounds, legacy URL redirects, and hard refresh on every route.
 - `e2e/a11y.spec.ts` — in-browser WCAG contrast walker in light and dark themes plus reduced-motion verification.
 - `e2e/integrity.spec.ts` — wallet balances match records after creating, editing, and deleting transactions.
 
 ## Routes
 
-| Route                  | Purpose                                        |
-| ---------------------- | ---------------------------------------------- |
-| `/auth`                | Register / sign in                             |
-| `/`                    | Dashboard with periods, balances, and insights |
-| `/transactions`        | Transaction list, filters, editor              |
-| `/wallets`             | Wallet management                              |
-| `/categories`          | Income and expense categories                  |
-| `/recurring`           | Recurring transaction schedules                |
-| `/budgets`             | Budgets and progress                           |
-| `/savings`             | Savings goals and contributions                |
-| `/debts`               | Debts, receivables, contacts, payments         |
-| `/business`            | Inventory, sales, adjustments, vault           |
-| `/reports`             | Reports with filters and exports               |
-| `/data`                | Backup, restore, CSV import/export, delete all |
-| `/settings`            | Profile, security, appearance, formats         |
-| `/settings/currencies` | Exchange-rate management                       |
-| `/settings/about`      | App information                                |
-| `/design-system`       | Internal UI reference                          |
-| Any unknown route      | Localized 404 page                             |
+| Route             | Purpose                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `/auth`           | Register / sign in                                                                                                      |
+| `/`               | Dashboard with periods, balances, and insights                                                                          |
+| `/transactions`   | Transactions: All, Recurring, and Categories tabs                                                                       |
+| `/wallets`        | Wallet management                                                                                                       |
+| `/planning`       | Planning: Budgets and Savings goals tabs                                                                                |
+| `/debts`          | Debts, receivables, contacts, payments                                                                                  |
+| `/business`       | Inventory, sales, adjustments, vault                                                                                    |
+| `/reports`        | Reports with filters and exports                                                                                        |
+| `/settings`       | General, Data, and Language & currency tabs                                                                             |
+| `/settings/about` | App information                                                                                                         |
+| `/design-system`  | Internal UI reference (development builds only)                                                                         |
+| Legacy URLs       | `/categories`, `/recurring`, `/budgets`, `/savings`, `/data`, and `/settings/currencies` redirect to their merged pages |
+| Any unknown route | Localized 404 page                                                                                                      |
 
 ## Project structure
 

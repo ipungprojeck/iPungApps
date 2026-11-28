@@ -21,9 +21,9 @@ import { createRecurring, updateRecurring, type RecurringInput } from '@/lib/rec
 import { useAuthStore } from '@/store/authStore';
 import type {
   Category,
+  EditableTransactionType,
   RecurrenceFrequency,
   RecurringTransaction,
-  TransactionType,
   Wallet,
 } from '@/types';
 import { cn } from '@/lib/utils';
@@ -141,7 +141,10 @@ export function RecurringForm({
   const activeWallets = wallets.filter((wallet) => !wallet.deletedAt && !wallet.isArchived);
   const initialWallet =
     activeWallets.find((wallet) => wallet.id === existing?.walletId) ?? activeWallets[0];
-  const initialType = existing?.type ?? 'expense';
+  const initialType: EditableTransactionType =
+    existing?.type === 'income' || existing?.type === 'expense' || existing?.type === 'transfer'
+      ? existing.type
+      : 'expense';
   const initialCategory =
     categories.find(
       (category) =>
@@ -200,7 +203,7 @@ export function RecurringForm({
     .filter((wallet) => wallet.id !== walletId)
     .map((wallet) => ({ value: wallet.id, label: walletLabel(wallet, t) }));
 
-  const changeType = (nextType: TransactionType) => {
+  const changeType = (nextType: EditableTransactionType) => {
     setValue('type', nextType, { shouldValidate: true });
     if (nextType === 'transfer') {
       setValue('categoryId', undefined);

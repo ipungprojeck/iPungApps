@@ -25,18 +25,17 @@ const entries: ReportTransaction[] = [
   entry({ id: 'e2', type: 'expense', amountMinor: 20_000, categoryId: 'food' }),
   entry({ id: 'e3', type: 'expense', amountMinor: 30_000, categoryId: 'food' }),
   entry({ id: 'e4', type: 'expense', amountMinor: 50_000, categoryId: undefined }),
-  entry({ id: 'e5', type: 'transfer', amountMinor: 1_000_000 }),
 ];
 
 describe('report totals', () => {
-  it('sums income and expense while ignoring transfers', () => {
+  it('sums income and expense from cash-flow entries', () => {
     expect(sumIncomeExpense(entries)).toEqual({
       incomeMinor: 500_000,
       expenseMinor: 100_000,
       netMinor: 400_000,
       transactionCount: 4,
     });
-    expect(sumByType(entries, 'transfer')).toBe(1_000_000);
+    expect(sumByType(entries, 'transfer')).toBe(0);
     expect(sumByType(entries, 'income')).toBe(500_000);
   });
 
@@ -63,7 +62,7 @@ describe('report totals', () => {
 });
 
 describe('trend and cashflow', () => {
-  it('buckets entries into trend points and skips transfers', () => {
+  it('buckets cash-flow entries into trend points', () => {
     const points = buildTrend(entries, [
       { key: '2026-11-25', start: '2026-11-25', end: '2026-11-25' },
       { key: '2026-11-26', start: '2026-11-26', end: '2026-11-26' },
@@ -80,7 +79,6 @@ describe('trend and cashflow', () => {
         entry({ date: '2026-10-05', type: 'income', amountMinor: 100_000 }),
         entry({ date: '2026-11-05', type: 'expense', amountMinor: 40_000 }),
         entry({ date: '2026-09-05', type: 'income', amountMinor: 1_000 }),
-        entry({ date: '2026-11-06', type: 'transfer', amountMinor: 5_000 }),
       ],
       ['2026-10', '2026-11', '2026-12'],
     );

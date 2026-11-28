@@ -23,6 +23,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { db } from '@/db';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useMoney } from '@/hooks/useMoney';
+import { calculateWalletBalances } from '@/lib/balances';
 import {
   getDebtBalance,
   getDebtDisplayStatus,
@@ -41,6 +42,7 @@ import type {
   DebtDirection,
   DebtDisplayStatus,
   DebtPayment,
+  Transaction,
   Wallet,
 } from '@/types';
 import { PlanningCollection } from '@/features/planning-shared/PlanningCollection';
@@ -49,6 +51,7 @@ import { todayDate } from '@/features/planning-shared/planning-utils';
 import { DebtCard } from './DebtCard';
 import { DebtDetail } from './DebtDetail';
 import { DebtForm } from './DebtForm';
+import { DebtLedgerMigrationDialog } from './DebtLedgerMigrationDialog';
 import { PaymentForm } from './PaymentForm';
 import { ReminderDialog } from './ReminderDialog';
 
@@ -57,6 +60,7 @@ interface DebtsData {
   payments: DebtPayment[];
   contacts: DebtContact[];
   wallets: Wallet[];
+  transactions: Transaction[];
 }
 
 type DebtTab = 'receivable' | 'payable' | 'history';
@@ -211,7 +215,7 @@ export default function DebtsPage() {
 
   const data = useLiveQuery<DebtsData | undefined>(async () => {
     if (!user) return undefined;
-    const [debts, payments, contacts, wallets] = await Promise.all([
+    const [debts, payments, contacts, wallets, transactions] = await Promise.all([
       db.debts
         .where('userId')
         .equals(user.id)
@@ -232,12 +236,18 @@ export default function DebtsPage() {
         .equals(user.id)
         .filter((wallet) => !wallet.deletedAt)
         .toArray(),
+      db.transactions.where('userId').equals(user.id).toArray(),
     ]);
     payments.sort((left, right) => right.paidAt.localeCompare(left.paidAt));
     contacts.sort((left, right) => left.name.localeCompare(right.name));
     wallets.sort((left, right) => left.name.localeCompare(right.name));
-    return { debts, payments, contacts, wallets };
+    return { debts, payments, contacts, wallets, transactions };
   }, [user?.id]);
+
+  const walletBalances = useMemo(
+    () => calculateWalletBalances(data?.wallets ?? [], data?.transactions ?? []),
+    [data?.wallets, data?.transactions],
+  );
 
   const paymentsByDebt = useMemo(() => {
     const grouped = new Map<string, DebtPayment[]>();
@@ -809,6 +819,8 @@ export default function DebtsPage() {
           open
           direction={editing?.direction ?? editor.direction}
           contacts={data.contacts}
+          wallets={data.wallets}
+          walletBalances={walletBalances}
           {...(editing ? { existing: editing } : {})}
           paymentCount={editing ? (paymentsByDebt.get(editing.id)?.length ?? 0) : 0}
           {...(editor.initialName ? { initialName: editor.initialName } : {})}
@@ -823,6 +835,7 @@ export default function DebtsPage() {
           debt={paymentDebt}
           payments={paymentsByDebt.get(paymentDebt.id) ?? []}
           wallets={data.wallets}
+          walletBalances={walletBalances}
           {...(paymentExisting ? { existing: paymentExisting } : {})}
           onClose={() => setPayment(undefined)}
         />
@@ -859,9 +872,14 @@ export default function DebtsPage() {
           contactName={reminder.name}
           {...(reminderPhone ? { phone: reminderPhone } : {})}
           debts={reminderDebts}
+          paymentsByDebt={paymentsByDebt}
           today={today}
           onClose={() => setReminder(undefined)}
         />
+      )}
+
+      {data !== undefined && (
+        <DebtLedgerMigrationDialog wallets={data.wallets} walletBalances={walletBalances} />
       )}
 
       <ConfirmDialog

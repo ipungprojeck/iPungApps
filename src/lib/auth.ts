@@ -1,7 +1,12 @@
 import { db } from '@/db';
 import type { AppSettings, AuthUser, Category, ThemePreference, User, Wallet } from '@/types';
 import { isSupportedCurrency } from './currency';
-import { defaultCategorySeeds, defaultWalletSeeds, migrateDefaultLabels } from './defaults';
+import {
+  defaultCategorySeeds,
+  defaultWalletSeeds,
+  ensureDebtProfitCategory,
+  migrateDefaultLabels,
+} from './defaults';
 import { createStarterRateRecords, ensureExchangeRates } from './exchange-rates';
 import { defaultQuickActionIds } from './quick-actions';
 import {
@@ -144,6 +149,7 @@ async function ensureSettings(
   }
   await ensureExchangeRates(user.id, user.baseCurrency);
   await migrateDefaultLabels(user.id);
+  await ensureDebtProfitCategory(user.id);
   return settings;
 }
 

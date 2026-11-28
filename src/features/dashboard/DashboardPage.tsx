@@ -52,7 +52,12 @@ import { FinanceIcon } from '@/features/finance-shared/FinanceVisuals';
 import { TransactionEditor } from '@/features/transactions/TransactionEditor';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useMoney } from '@/hooks/useMoney';
-import { calculateWalletBalances, isPostedTransaction } from '@/lib/balances';
+import {
+  calculateWalletBalances,
+  isCashflowTransaction,
+  isEditableTransaction,
+  isPostedTransaction,
+} from '@/lib/balances';
 import { calculateBudgetSpentMinor, getBudgetDateRange } from '@/lib/budget-service';
 import { getCurrencyFractionDigits } from '@/lib/currency';
 import { getLocalDateKey } from '@/lib/date-time';
@@ -85,7 +90,7 @@ import { updateSettings } from '@/lib/settings-service';
 import { useAuthStore } from '@/store/authStore';
 import { getAccentDeepSwatch } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import type { CurrencyCode, TransactionType } from '@/types';
+import type { CurrencyCode, EditableTransactionType } from '@/types';
 
 const CHART_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#0ea5e9', '#8b5cf6', '#14b8a6'];
 const INCOME_COLOR = '#10b981';
@@ -130,8 +135,8 @@ const quickActionMeta: Record<QuickActionId, { icon: LucideIcon; tone: string }>
 const quickActionRoutes: Partial<Record<QuickActionId, string>> = {
   sale: '/business',
   debt: '/debts',
-  budget: '/budgets',
-  savings: '/savings',
+  budget: '/planning?tab=budgets',
+  savings: '/planning?tab=savings',
   reports: '/reports',
 };
 
@@ -273,7 +278,7 @@ export default function DashboardPage() {
     if (typeof window === 'undefined') return true;
     return window.localStorage.getItem('ipungapps-balance-hidden') !== '1';
   });
-  const [editorType, setEditorType] = useState<TransactionType | null>(null);
+  const [editorType, setEditorType] = useState<EditableTransactionType | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [draftActions, setDraftActions] = useState<QuickActionId[]>([]);
   const [savingActions, setSavingActions] = useState(false);
@@ -307,13 +312,13 @@ export default function DashboardPage() {
         .filter(
           (transaction) =>
             isPostedTransaction(transaction) &&
-            transaction.type !== 'transfer' &&
             isDateKeyInRange(getLocalDateKey(transaction.occurredAt), targetRange),
         )
+        .filter(isCashflowTransaction)
         .map((transaction) => ({
           id: transaction.id,
           date: getLocalDateKey(transaction.occurredAt),
-          type: transaction.type as 'income' | 'expense',
+          type: transaction.type,
           amountMinor: toDisplay(transaction.amountMinor, transaction.currency),
           walletId: transaction.walletId,
           ...(transaction.categoryId ? { categoryId: transaction.categoryId } : {}),
@@ -330,9 +335,9 @@ export default function DashboardPage() {
 
   const totals = useMemo(() => sumIncomeExpense(entries), [entries]);
   const previousTotals = useMemo(() => sumIncomeExpense(previousEntries), [previousEntries]);
+  const previousHasData = previousTotals.transactionCount > 0;
 
-  const netSavings = totals.netMinor;
-  const previousNetSavings = previousTotals.netMinor;
+  const netCashflow = totals.netMinor;
 
   const debtSummary = useMemo(() => {
     if (!data) return { receivableMinor: 0, payableMinor: 0, receivableCount: 0, payableCount: 0 };
@@ -408,7 +413,9 @@ export default function DashboardPage() {
     return transactions
       .filter(
         (transaction) =>
-          isPostedTransaction(transaction) && transaction.transferLeg !== 'destination',
+          isPostedTransaction(transaction) &&
+          isEditableTransaction(transaction) &&
+          transaction.transferLeg !== 'destination',
       )
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
       .slice(0, 5);
@@ -426,6 +433,7 @@ export default function DashboardPage() {
   }, [toDisplay, transactions, wallets]);
 
   const totalBalanceMinor = walletBalances.reduce((total, item) => total + item.balanceMinor, 0);
+  const netWorth = totalBalanceMinor + debtSummary.receivableMinor - debtSummary.payableMinor;
 
   const trendData = useMemo(() => {
     const buckets = createTrendBuckets(range);
@@ -484,11 +492,12 @@ export default function DashboardPage() {
     if (!transactions) return [];
     const monthKeys = getTrailingMonthKeys(today, 6);
     const allEntries: ReportTransaction[] = transactions
-      .filter((transaction) => isPostedTransaction(transaction) && transaction.type !== 'transfer')
+      .filter((transaction) => isPostedTransaction(transaction))
+      .filter(isCashflowTransaction)
       .map((transaction) => ({
         id: transaction.id,
         date: getLocalDateKey(transaction.occurredAt),
-        type: transaction.type as 'income' | 'expense',
+        type: transaction.type,
         amountMinor: toDisplay(transaction.amountMinor, transaction.currency),
         walletId: transaction.walletId,
       }));
@@ -564,17 +573,6 @@ export default function DashboardPage() {
     }
   };
 
-  const rangeDescriptor = useMemo(() => {
-    const formatter = new Intl.DateTimeFormat(money.intlLocale, {
-      dateStyle: settings?.dateFormat ?? 'medium',
-    });
-    const start = new Date(`${range.start}T00:00:00`);
-    const end = new Date(`${range.end}T00:00:00`);
-    return start.getTime() === end.getTime()
-      ? formatter.format(start)
-      : `${formatter.format(start)} – ${formatter.format(end)}`;
-  }, [money.intlLocale, range.end, range.start, settings?.dateFormat]);
-
   if (!user || !settings) return null;
 
   const greetingName = user.displayName || user.username;
@@ -584,8 +582,8 @@ export default function DashboardPage() {
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <Skeleton className="h-10 w-64" />
         <Skeleton className="mt-4 h-56 w-full rounded-3xl" />
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, index) => (
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {Array.from({ length: 5 }).map((_, index) => (
             <Skeleton key={index} className="h-32 w-full rounded-2xl" />
           ))}
         </div>
@@ -597,9 +595,13 @@ export default function DashboardPage() {
     );
   }
 
-  const incomeChange = percentChange(totals.incomeMinor, previousTotals.incomeMinor);
-  const expenseChange = percentChange(totals.expenseMinor, previousTotals.expenseMinor);
-  const netChange = percentChange(netSavings, previousNetSavings);
+  const incomeChange = previousHasData
+    ? percentChange(totals.incomeMinor, previousTotals.incomeMinor)
+    : null;
+  const expenseChange = previousHasData
+    ? percentChange(totals.expenseMinor, previousTotals.expenseMinor)
+    : null;
+  const netChange = previousHasData ? percentChange(netCashflow, previousTotals.netMinor) : null;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
@@ -685,7 +687,7 @@ export default function DashboardPage() {
                 </button>
               </div>
               <p
-                className="mt-3 text-4xl font-bold tabular-nums tracking-tight sm:text-5xl"
+                className="mt-3 text-4xl font-bold tabular-nums tracking-tight xl:text-5xl"
                 aria-live="polite"
               >
                 {maskAmount(
@@ -694,7 +696,7 @@ export default function DashboardPage() {
                   '••••••••',
                 )}
               </p>
-              <p className="mt-2 text-sm text-white/80">{rangeDescriptor}</p>
+              <p className="mt-2 text-sm text-white/80">{t('dashboard.totalBalanceHint')}</p>
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -742,7 +744,7 @@ export default function DashboardPage() {
       </Reveal>
 
       <section
-        className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
         aria-label={t('dashboard.eyebrow')}
       >
         <Reveal delay={0.12}>
@@ -752,25 +754,54 @@ export default function DashboardPage() {
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
                   <PiggyBank className="h-5 w-5" aria-hidden="true" />
                 </span>
-                {netChange != null && (
-                  <Badge variant={netChange >= 0 ? 'success' : 'danger'} size="sm">
-                    {netChange >= 0 ? '+' : ''}
-                    {money.formatNumber(netChange, 1)}%
-                  </Badge>
-                )}
+                {period !== 'custom' &&
+                  (netChange != null ? (
+                    <Badge variant={netChange >= 0 ? 'success' : 'danger'} size="sm">
+                      {netChange >= 0 ? '+' : ''}
+                      {money.formatNumber(netChange, 1)}%
+                    </Badge>
+                  ) : (
+                    <span className="text-sm font-semibold text-content-muted" aria-hidden="true">
+                      –
+                    </span>
+                  ))}
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                  {t('dashboard.cards.netSavings')}
+                  {t('dashboard.cards.netCashflow')}
                 </p>
                 <p className="mt-1 text-2xl font-bold tabular-nums text-content">
                   {maskAmount(
                     balanceVisible,
-                    <Money amountMinor={netSavings} animate={!reduceMotion} />,
+                    <Money amountMinor={netCashflow} animate={!reduceMotion} />,
                   )}
                 </p>
                 <p className="mt-1 text-xs text-content-muted">
-                  {t('dashboard.cards.netSavingsHint')}
+                  {t('dashboard.cards.netCashflowHint')}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </Reveal>
+
+        <Reveal delay={0.14}>
+          <Card className="h-full">
+            <CardContent className="flex h-full flex-col gap-3 p-5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                <WalletIcon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+                  {t('dashboard.cards.netWorth')}
+                </p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-content">
+                  {maskAmount(
+                    balanceVisible,
+                    <Money amountMinor={netWorth} animate={!reduceMotion} />,
+                  )}
+                </p>
+                <p className="mt-1 text-xs text-content-muted">
+                  {t('dashboard.cards.netWorthHint')}
                 </p>
               </div>
             </CardContent>
@@ -1170,7 +1201,7 @@ export default function DashboardPage() {
             <CardHeader className="flex-row items-center justify-between gap-2">
               <CardTitle>{t('dashboard.cards.budgetStatus')}</CardTitle>
               <Link
-                to="/budgets"
+                to="/planning?tab=budgets"
                 className="text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-300"
               >
                 {t('dashboard.budget.viewAll')}

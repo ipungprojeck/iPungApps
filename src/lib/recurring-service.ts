@@ -11,14 +11,13 @@ import type {
   PaymentMethod,
   RecurrenceFrequency,
   RecurringTransaction,
-  TransactionType,
 } from '@/types';
 
 export interface RecurringInput {
   walletId: string;
   categoryId?: string | undefined;
   destinationWalletId?: string | undefined;
-  type: TransactionType;
+  type: 'income' | 'expense' | 'transfer';
   amountMinor: number;
   currency: CurrencyCode;
   frequency: RecurrenceFrequency;
@@ -220,7 +219,7 @@ export async function runDueRecurringTransactions(
                     recurringOccurrenceDate: nextRunDate,
                   }));
                   await db.transactions.bulkAdd(records);
-                } else if (item.type !== 'transfer' && item.categoryId) {
+                } else if ((item.type === 'income' || item.type === 'expense') && item.categoryId) {
                   const wallet = await getWritableWallet(userId, item.walletId);
                   const category = await db.categories.get(item.categoryId);
                   if (!category || category.userId !== userId || category.deletedAt) {

@@ -99,7 +99,7 @@ export default function AboutPage() {
           <Button
             variant="secondary"
             rightIcon={<ArrowUpRight className="h-4 w-4" aria-hidden="true" />}
-            onClick={() => navigate('/data')}
+            onClick={() => navigate('/settings?tab=data')}
           >
             {t('about.export')}
           </Button>

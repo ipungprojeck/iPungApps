@@ -11,7 +11,10 @@ import type { PaymentMethod } from './business';
 export type UserRole = 'owner' | 'member';
 export type WalletType = 'cash' | 'bank' | 'e_wallet' | 'credit_card' | 'savings' | 'other';
 export type CategoryKind = 'income' | 'expense';
-export type TransactionType = 'income' | 'expense' | 'transfer';
+export type TransactionType = 'income' | 'expense' | 'transfer' | 'debt_out' | 'debt_in';
+export type CashflowTransactionType = 'income' | 'expense';
+export type EditableTransactionType = 'income' | 'expense' | 'transfer';
+export type DebtLedgerTransactionType = 'debt_out' | 'debt_in';
 export type TransactionStatus = 'pending' | 'cleared';
 export type TransferLeg = 'source' | 'destination';
 export type DebtDirection = 'receivable' | 'payable';
@@ -137,6 +140,8 @@ export interface Debt extends SoftDeletableRecord {
   status: DebtStatus;
   settledAt?: ISODateTime;
   walletId?: EntityId;
+  /** Wallet ledger entry created when the debt was opened. */
+  openingTransactionId?: EntityId;
 }
 
 export interface DebtPayment extends SoftDeletableRecord {
@@ -145,7 +150,12 @@ export interface DebtPayment extends SoftDeletableRecord {
   amountMinor: MoneyMinor;
   paidAt: ISODateTime;
   walletId?: EntityId;
+  /** Principal-recovery ledger entry (wallet in/out, never income/expense). */
   transactionId?: EntityId;
+  /** Profit recognition entry (income, or expense for a loss). */
+  profitTransactionId?: EntityId;
+  principalMinor?: MoneyMinor;
+  profitMinor?: MoneyMinor;
   note?: string;
 }
 

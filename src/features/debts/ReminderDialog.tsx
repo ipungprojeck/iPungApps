@@ -6,9 +6,9 @@ import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import { useMoney } from '@/hooks/useMoney';
-import { getDebtDisplayStatus } from '@/lib/debt-calculations';
+import { getDebtBalance, getDebtDisplayStatus } from '@/lib/debt-calculations';
 import { buildWhatsAppUrl } from '@/lib/debt-statement';
-import type { Debt } from '@/types';
+import type { Debt, DebtPayment } from '@/types';
 import { PlanningEditor } from '@/features/planning-shared/PlanningEditor';
 
 interface ReminderDialogProps {
@@ -16,6 +16,7 @@ interface ReminderDialogProps {
   contactName: string;
   phone?: string;
   debts: readonly Debt[];
+  paymentsByDebt: ReadonlyMap<string, DebtPayment[]>;
   today: string;
   onClose: () => void;
 }
@@ -40,15 +41,18 @@ export function ReminderDialog({
   contactName,
   phone,
   debts,
+  paymentsByDebt,
   today,
   onClose,
 }: ReminderDialogProps) {
   const { t } = useTranslation();
   const money = useMoney();
   const [copied, setCopied] = useState(false);
+  const outstandingOf = (debt: Debt) =>
+    getDebtBalance(debt, paymentsByDebt.get(debt.id) ?? []).outstandingMinor;
   const orderedDebts = useMemo(() => {
     const score = (debt: Debt) => {
-      const status = getDebtDisplayStatus(debt, [], today);
+      const status = getDebtDisplayStatus(debt, paymentsByDebt.get(debt.id) ?? [], today);
       if (status === 'overdue') return 0;
       return debt.dueDate ? 1 : 2;
     };
@@ -57,13 +61,13 @@ export function ReminderDialog({
         score(left) - score(right) ||
         (left.dueDate || '9999-12-31').localeCompare(right.dueDate || '9999-12-31'),
     );
-  }, [debts, today]);
+  }, [debts, paymentsByDebt, today]);
   const [debtId, setDebtId] = useState(() => orderedDebts[0]?.id ?? '');
   const selected = orderedDebts.find((debt) => debt.id === debtId) ?? orderedDebts[0];
 
   const buildMessage = (debt: Debt) => {
     const product = debt.productType || debt.description || t('debts.card.loan');
-    const amount = money.format(debt.outstandingAmountMinor, debt.currency);
+    const amount = money.format(outstandingOf(debt), debt.currency);
     const dueDate = debt.dueDate
       ? money.formatDate(`${debt.dueDate}T00:00:00`, { dateStyle: 'long' })
       : t('debts.card.noDueDate');
@@ -168,7 +172,7 @@ export function ReminderDialog({
             options={orderedDebts.map((debt) => ({
               value: debt.id,
               label: `${debt.productType || debt.description || t('debts.card.loan')} · ${money.format(
-                debt.outstandingAmountMinor,
+                outstandingOf(debt),
                 debt.currency,
               )}`,
             }))}
