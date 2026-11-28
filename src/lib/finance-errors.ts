@@ -1,0 +1,57 @@
+export type FinanceErrorCode =
+  | 'WALLET_NOT_FOUND'
+  | 'WALLET_ARCHIVED'
+  | 'WALLET_CURRENCY_LOCKED'
+  | 'CATEGORY_NOT_FOUND'
+  | 'CATEGORY_KIND_MISMATCH'
+  | 'CATEGORY_PARENT_INVALID'
+  | 'TRANSACTION_NOT_FOUND'
+  | 'TRANSFER_NOT_FOUND'
+  | 'SAME_WALLET'
+  | 'MISSING_RATE'
+  | 'RECEIPT_NOT_FOUND'
+  | 'GOAL_NOT_FOUND'
+  | 'GOAL_CURRENCY_LOCKED'
+  | 'BUDGET_NOT_FOUND'
+  | 'RECURRING_NOT_FOUND'
+  | 'DEBT_NOT_FOUND'
+  | 'DEBT_NAME_REQUIRED'
+  | 'DEBT_PAYMENT_NOT_FOUND'
+  | 'DEBT_PAYMENT_OVERPAY'
+  | 'DEBT_AMOUNT_BELOW_PAID'
+  | 'DEBT_CURRENCY_LOCKED'
+  | 'DEBT_DIRECTION_LOCKED'
+  | 'BUSINESS_ITEM_NOT_FOUND'
+  | 'BUSINESS_ITEM_HAS_SALE'
+  | 'BUSINESS_ITEM_ALREADY_SOLD'
+  | 'BUSINESS_ITEM_NOT_SELLABLE'
+  | 'BUSINESS_NAME_REQUIRED'
+  | 'BUSINESS_BUYER_REQUIRED'
+  | 'BUSINESS_INVALID_DATE'
+  | 'BUSINESS_INVALID_WARRANTY'
+  | 'BUSINESS_CURRENCY_LOCKED'
+  | 'BUSINESS_STATUS_LOCKED'
+  | 'BUSINESS_SALE_NOT_FOUND'
+  | 'BUSINESS_SALE_PAID_OVERPAY'
+  | 'BUSINESS_SALE_DEBT_PAID_CONFLICT'
+  | 'BUSINESS_ADJUSTMENT_NOT_FOUND'
+  | 'BUSINESS_REFUND_OVERPAY'
+  | 'VAULT_NOT_FOUND'
+  | 'VAULT_ALREADY_EXISTS'
+  | 'VAULT_PIN_TOO_SHORT'
+  | 'VAULT_PIN_INVALID'
+  | 'VAULT_DECRYPT_FAILED'
+  | 'INVALID_AMOUNT';
+
+export class FinanceError extends Error {
+  constructor(public readonly code: FinanceErrorCode) {
+    super(code);
+    this.name = 'FinanceError';
+  }
+}
+
+export function getFinanceErrorMessage(error: unknown): string {
+  return error instanceof FinanceError
+    ? `finance.errors.${error.code}`
+    : 'finance.errors.unexpected';
+}

@@ -1,0 +1,14 @@
+node_modules
+dist
+dev-dist
+coverage
+*.local
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+test-results
+playwright-report
+e2e/artifacts

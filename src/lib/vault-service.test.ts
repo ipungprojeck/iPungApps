@@ -1,0 +1,111 @@
+import 'fake-indexeddb/auto';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { db } from '@/db';
+import { createBusinessItem } from '@/lib/business-service';
+import {
+  buildVaultBackup,
+  createEmptyCredentialPayload,
+  createVault,
+  deleteCredential,
+  loadCredential,
+  saveCredential,
+  unlockVault,
+} from '@/lib/vault-service';
+import { deriveVaultKey, VAULT_ITERATIONS } from '@/lib/vault-crypto';
+
+const userId = 'user-vault';
+
+beforeEach(async () => {
+  await db.open();
+  await Promise.all(db.tables.map((table) => table.clear()));
+});
+
+afterAll(() => {
+  db.close();
+});
+
+describe('vault service', () => {
+  it('creates a vault, unlocks with the right PIN, and rejects the wrong one', async () => {
+    await expect(createVault(userId, '123')).rejects.toMatchObject({ code: 'VAULT_PIN_TOO_SHORT' });
+    await createVault(userId, 'correct-pin-1');
+    const meta = await db.vaultMeta.get(userId);
+    expect(meta?.iterations).toBe(VAULT_ITERATIONS);
+    expect(meta?.salt).toBeTruthy();
+
+    const key = await unlockVault(userId, 'correct-pin-1');
+    expect(key.algorithm.name).toBe('AES-GCM');
+
+    await expect(unlockVault(userId, 'wrong-pin-1')).rejects.toMatchObject({
+      code: 'VAULT_PIN_INVALID',
+    });
+    await expect(createVault(userId, 'another-pin')).rejects.toMatchObject({
+      code: 'VAULT_ALREADY_EXISTS',
+    });
+    await expect(unlockVault('someone-else', 'correct-pin-1')).rejects.toMatchObject({
+      code: 'VAULT_NOT_FOUND',
+    });
+  });
+
+  it('stores credentials encrypted and fails cleanly with a wrong key', async () => {
+    const key = await createVault(userId, 'correct-pin-1');
+    const meta = await db.vaultMeta.get(userId);
+    const wrongKey = await deriveVaultKey('wrong-pin-1', meta!.salt, meta!.iterations);
+    const item = await createBusinessItem(userId, {
+      name: 'Spotify Family',
+      platform: 'Streaming',
+      buyPriceMinor: 20_000,
+      plannedSellPriceMinor: 35_000,
+      currency: 'IDR',
+      buyDate: '2026-11-20',
+      status: 'in_stock',
+    });
+
+    const payload = {
+      ...createEmptyCredentialPayload(),
+      email: 'vault-owner@example.com',
+      password: 'P@ssw0rd!',
+      pin: '9876',
+      customFields: [{ label: 'Profil', value: 'Keluarga' }],
+    };
+    await saveCredential(userId, item.id, payload, key);
+
+    const raw = await db.accountCredentials
+      .where('userId')
+      .equals(userId)
+      .filter((row) => !row.deletedAt)
+      .first();
+    expect(raw?.ciphertext).toBeTruthy();
+    expect(JSON.stringify(raw)).not.toContain('P@ssw0rd!');
+    expect(JSON.stringify(raw)).not.toContain('vault-owner@example.com');
+    expect(JSON.stringify(raw)).not.toContain('9876');
+
+    await expect(loadCredential(userId, item.id, key)).resolves.toMatchObject({
+      email: 'vault-owner@example.com',
+      password: 'P@ssw0rd!',
+      pin: '9876',
+      customFields: [{ label: 'Profil', value: 'Keluarga' }],
+    });
+    await expect(loadCredential(userId, item.id, wrongKey)).rejects.toMatchObject({
+      code: 'VAULT_DECRYPT_FAILED',
+    });
+
+    const backup = await buildVaultBackup(userId);
+    const serialized = JSON.stringify(backup);
+    expect(backup.credentials).toHaveLength(1);
+    expect(backup.vault.iterations).toBe(VAULT_ITERATIONS);
+    expect(serialized).not.toContain('P@ssw0rd!');
+    expect(serialized).not.toContain('vault-owner@example.com');
+    expect(serialized).not.toContain('9876');
+
+    await deleteCredential(userId, item.id);
+    await expect(loadCredential(userId, item.id, key)).resolves.toBeNull();
+
+    await saveCredential(userId, item.id, createEmptyCredentialPayload(), key);
+    const rows = await db.accountCredentials
+      .where('userId')
+      .equals(userId)
+      .filter((row) => !row.deletedAt)
+      .toArray();
+    expect(rows).toHaveLength(0);
+  });
+});
