@@ -6,6 +6,7 @@ import { initializeAuth, useAuthStore } from '@/store/authStore';
 import { MoneyProvider } from '@/components/MoneyProvider';
 import { useMoney } from '@/hooks/useMoney';
 import { dispatchReminderNotifications } from '@/lib/notifications';
+import { isSessionExpired } from '@/lib/session';
 import { applyAccentColor } from '@/lib/theme';
 import { AppLockGate } from '@/components/AppLockGate';
 import type { CurrencyCode } from '@/types';
@@ -47,22 +48,37 @@ function SessionManager() {
 
   useEffect(() => {
     if (status !== 'authenticated') return;
-    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'touchstart'];
     const recordActivity = () => useAuthStore.getState().touch();
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'touchstart'];
     events.forEach((event) => window.addEventListener(event, recordActivity, { passive: true }));
-    const timer = window.setInterval(() => {
+    window.addEventListener('scroll', recordActivity, { passive: true, capture: true });
+
+    const expireIfIdle = () => {
       const session = useAuthStore.getState().session;
-      if (!session) return;
-      if (Date.now() - session.lastActivity >= session.idleTimeoutMinutes * 60_000) {
-        useAuthStore.getState().signOut();
-        toast.warning(t('auth.sessionExpired'), {
-          description: t('auth.sessionExpiredDescription'),
-        });
+      if (!session || !isSessionExpired(session)) return false;
+      useAuthStore.getState().signOut();
+      toast.warning(t('auth.sessionExpired'), {
+        description: t('auth.sessionExpiredDescription'),
+      });
+      return true;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        expireIfIdle();
+      } else {
+        // Persist the moment the user left so background time counts as inactivity.
+        useAuthStore.getState().touch(true);
       }
-    }, 30_000);
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const timer = window.setInterval(expireIfIdle, 30_000);
 
     return () => {
       events.forEach((event) => window.removeEventListener(event, recordActivity));
+      window.removeEventListener('scroll', recordActivity, { capture: true });
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.clearInterval(timer);
     };
   }, [status, t]);

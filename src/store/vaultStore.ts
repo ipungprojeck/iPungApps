@@ -1,8 +1,6 @@
 import { create } from 'zustand';
 import { useAuthStore } from '@/store/authStore';
 
-export const VAULT_IDLE_LOCK_MS = 5 * 60 * 1000;
-
 interface VaultState {
   key: CryptoKey | null;
   lastActivity: number;

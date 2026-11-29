@@ -350,6 +350,11 @@ export function AppLayout() {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
+  useEffect(() => {
+    // A route change counts as activity for the inactivity timer.
+    useAuthStore.getState().touch(true);
+  }, [location.key]);
+
   const handleThemeChange = (theme: ThemePreference) => {
     void saveTheme(theme).catch(() => toast.error(t('settings.saveFailed')));
   };

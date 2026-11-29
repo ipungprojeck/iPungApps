@@ -39,7 +39,6 @@ export interface RegisterInput {
   locale: string;
   baseCurrency?: string;
   theme: ThemePreference;
-  idleTimeoutMinutes: number;
 }
 
 export interface AuthResult {
@@ -76,7 +75,6 @@ function toAuthUser(user: User): AuthUser {
 function defaultSettings(
   user: Pick<User, 'id' | 'locale' | 'baseCurrency'>,
   theme: ThemePreference,
-  idleTimeoutMinutes: number,
 ): AppSettings {
   const now = new Date().toISOString();
   return {
@@ -98,12 +96,17 @@ function defaultSettings(
     appLockEnabled: false,
     appLockPinHash: '',
     appLockPinSalt: '',
-    idleTimeoutMinutes,
+    appLockDelayMinutes: 0,
+    idleTimeoutMinutes: 0,
+    vaultAutoLockMinutes: 5,
+    sessionDefaultsVersion: 2,
     quickActionIds: [...defaultQuickActionIds],
     createdAt: now,
     updatedAt: now,
   };
 }
+
+const SESSION_DEFAULTS_VERSION = 2;
 
 async function ensureSettings(
   user: Pick<User, 'id' | 'locale' | 'baseCurrency'>,
@@ -112,6 +115,10 @@ async function ensureSettings(
   const existing = await db.settings.where('userId').equals(user.id).first();
   let settings: AppSettings;
   if (existing) {
+    // Version 1 shipped a 15-minute idle timeout. Version 2 defaults every profile to
+    // "Never" without touching any other stored preference.
+    const migrateSessionDefaults =
+      (existing.sessionDefaultsVersion ?? 1) < SESSION_DEFAULTS_VERSION;
     settings = {
       ...existing,
       locale: user.locale,
@@ -125,6 +132,10 @@ async function ensureSettings(
       appLockEnabled: existing.appLockEnabled ?? false,
       appLockPinHash: existing.appLockPinHash ?? '',
       appLockPinSalt: existing.appLockPinSalt ?? '',
+      appLockDelayMinutes: existing.appLockDelayMinutes ?? 0,
+      idleTimeoutMinutes: migrateSessionDefaults ? 0 : (existing.idleTimeoutMinutes ?? 0),
+      vaultAutoLockMinutes: existing.vaultAutoLockMinutes ?? 5,
+      sessionDefaultsVersion: SESSION_DEFAULTS_VERSION,
       quickActionIds: existing.quickActionIds ?? [...defaultQuickActionIds],
     };
     if (
@@ -139,12 +150,16 @@ async function ensureSettings(
       settings.appLockEnabled !== existing.appLockEnabled ||
       settings.appLockPinHash !== existing.appLockPinHash ||
       settings.appLockPinSalt !== existing.appLockPinSalt ||
+      settings.appLockDelayMinutes !== existing.appLockDelayMinutes ||
+      settings.idleTimeoutMinutes !== existing.idleTimeoutMinutes ||
+      settings.vaultAutoLockMinutes !== existing.vaultAutoLockMinutes ||
+      settings.sessionDefaultsVersion !== existing.sessionDefaultsVersion ||
       settings.quickActionIds !== existing.quickActionIds
     ) {
       await db.settings.put(settings);
     }
   } else {
-    settings = defaultSettings(user, theme, 15);
+    settings = defaultSettings(user, theme);
     await db.settings.add(settings);
   }
   await ensureExchangeRates(user.id, user.baseCurrency);
@@ -153,11 +168,7 @@ async function ensureSettings(
   return settings;
 }
 
-async function seedUserData(
-  user: User,
-  theme: ThemePreference,
-  idleTimeoutMinutes: number,
-): Promise<void> {
+async function seedUserData(user: User, theme: ThemePreference): Promise<void> {
   const now = new Date().toISOString();
   const wallets: Wallet[] = defaultWalletSeeds.map((seed) => ({
     ...seed,
@@ -181,7 +192,7 @@ async function seedUserData(
 
   await db.wallets.bulkAdd(wallets);
   await db.categories.bulkAdd(categories);
-  await db.settings.add(defaultSettings(user, theme, idleTimeoutMinutes));
+  await db.settings.add(defaultSettings(user, theme));
   await db.exchangeRates.bulkAdd(createStarterRateRecords(user.id, user.baseCurrency, now));
 }
 
@@ -238,7 +249,7 @@ export async function registerUser(input: RegisterInput): Promise<RegisterResult
       const duplicateUsername = await db.users.where('username').equals(username).first();
       if (duplicateUsername) throw new AuthError('username_taken');
       await db.users.add(user);
-      await seedUserData(user, input.theme, input.idleTimeoutMinutes);
+      await seedUserData(user, input.theme);
     },
   );
 

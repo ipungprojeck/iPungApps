@@ -24,7 +24,12 @@ export interface AppSettings extends RecordMetadata {
   appLockEnabled: boolean;
   appLockPinHash: string;
   appLockPinSalt: string;
+  appLockDelayMinutes?: number;
+  biometricCredentialId?: string;
+  /** 0 means the session never expires from inactivity. */
   idleTimeoutMinutes: number;
+  vaultAutoLockMinutes?: number;
+  sessionDefaultsVersion?: number;
   quickActionIds: string[];
   lastBackupAt?: ISODateTime;
 }

@@ -56,10 +56,10 @@ export default function AuthPage() {
       .catch(() => setProfiles([]));
   }, []);
 
-  const completeAuthentication = (result: AuthResult, rememberMe: boolean) => {
+  const completeAuthentication = (result: AuthResult) => {
     useUIStore.getState().setTheme(result.settings.theme);
     void changeLanguage(result.user.locale);
-    useAuthStore.getState().signIn(result.user, result.settings, rememberMe);
+    useAuthStore.getState().signIn(result.user, result.settings);
     navigate(from, { replace: true });
   };
 
@@ -88,7 +88,7 @@ export default function AuthPage() {
     const dialog = recoveryDialog;
     setRecoveryDialog(null);
     if (dialog?.after === 'register' && registration) {
-      completeAuthentication(registration, false);
+      completeAuthentication(registration);
       return;
     }
     setIdentifier(dialog?.identifier ?? '');

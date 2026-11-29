@@ -22,7 +22,7 @@ import {
 
 interface AuthFormsProps {
   initialIdentifier?: string;
-  onAuthenticated: (result: AuthResult, rememberMe: boolean) => void;
+  onAuthenticated: (result: AuthResult) => void;
   onRegistered: (result: RegisterResult) => void;
   onRecovered: (result: RecoveryResult) => void;
   onModeChange: (mode: 'login' | 'register' | 'recovery') => void;
@@ -104,7 +104,6 @@ function authErrorMessage(error: unknown): AuthErrorMessageKey {
 const loginSchema = z.object({
   identifier: z.string().trim().min(1, 'auth.identifierRequired'),
   password: z.string().min(1, 'auth.passwordRequired'),
-  rememberMe: z.boolean(),
 });
 
 const registerSchema = z
@@ -165,7 +164,6 @@ export function LoginForm({
     defaultValues: {
       identifier: initialIdentifier ?? '',
       password: '',
-      rememberMe: true,
     },
   });
 
@@ -173,7 +171,7 @@ export function LoginForm({
     setFormError(null);
     try {
       const result = await loginUser(values.identifier, values.password);
-      onAuthenticated(result, values.rememberMe);
+      onAuthenticated(result);
     } catch (error) {
       const messageKey = authErrorMessage(error);
       setFormError(messageKey);
@@ -216,14 +214,6 @@ export function LoginForm({
           </button>
         </div>
       </div>
-      <label className="flex w-fit items-center gap-3 text-sm text-content-muted">
-        <input
-          type="checkbox"
-          className="h-4 w-4 rounded border-line-strong accent-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
-          {...register('rememberMe')}
-        />
-        {t('auth.rememberMe')}
-      </label>
       <Button type="submit" size="lg" fullWidth loading={isSubmitting}>
         {isSubmitting ? t('auth.signingIn') : t('auth.signIn')}
       </Button>
@@ -268,7 +258,6 @@ export function RegisterForm({
         password: values.password,
         locale: i18n.resolvedLanguage?.startsWith('id') ? 'id' : 'en',
         theme,
-        idleTimeoutMinutes: 15,
       });
       onRegistered(result);
     } catch (error) {

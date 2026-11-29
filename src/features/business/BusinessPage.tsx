@@ -66,7 +66,8 @@ import { getFinanceErrorMessage } from '@/lib/finance-errors';
 import { cn } from '@/lib/utils';
 import { loadCredential } from '@/lib/vault-service';
 import { useAuthStore } from '@/store/authStore';
-import { useVaultStore, VAULT_IDLE_LOCK_MS } from '@/store/vaultStore';
+import { useVaultStore } from '@/store/vaultStore';
+import { vaultAutoLockMs } from '@/lib/app-lock';
 import type {
   AccountCredential,
   BusinessAdjustment,
@@ -204,6 +205,7 @@ export default function BusinessPage() {
   useDocumentTitle(t('business.title'));
   const today = todayDate();
   const vaultKey = useVaultStore((state) => state.key);
+  const vaultAutoLockMinutes = useAuthStore((state) => state.settings?.vaultAutoLockMinutes ?? 5);
 
   const [tab, setTab] = useState<BusinessTab>('overview');
   const [search, setSearch] = useState('');
@@ -277,9 +279,10 @@ export default function BusinessPage() {
 
   useEffect(() => {
     if (!vaultKey) return;
+    const idleLimit = vaultAutoLockMs(vaultAutoLockMinutes);
     const check = () => {
       const state = useVaultStore.getState();
-      if (state.key && Date.now() - state.lastActivity >= VAULT_IDLE_LOCK_MS) {
+      if (state.key && Date.now() - state.lastActivity >= idleLimit) {
         state.lock();
         toast.info(t('business.vault.autoLocked'));
       }
@@ -309,7 +312,7 @@ export default function BusinessPage() {
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(interval);
     };
-  }, [vaultKey, t]);
+  }, [vaultAutoLockMinutes, vaultKey, t]);
 
   const itemById = useMemo(
     () => new Map((data?.items ?? []).map((item) => [item.id, item])),

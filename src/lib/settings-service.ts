@@ -86,6 +86,29 @@ export async function changePassword(
   });
 }
 
+export async function verifyAccountPassword(userId: string, password: string): Promise<boolean> {
+  const user = await db.users.get(userId);
+  if (!user?.isActive || !password) return false;
+  return verifySecret(password, user.passwordHash, user.passwordSalt);
+}
+
+/** Resets the app lock with the account password instead of the forgotten PIN. */
+export async function resetAppLockWithPassword(
+  userId: string,
+  password: string,
+): Promise<AppSettings> {
+  if (!(await verifyAccountPassword(userId, password))) {
+    throw new SettingsError('invalid_password');
+  }
+  return updateSettings(userId, {
+    appLockEnabled: false,
+    appLockPinHash: '',
+    appLockPinSalt: '',
+    biometricLockEnabled: false,
+    biometricCredentialId: '',
+  });
+}
+
 export async function setAppLockPin(userId: string, pin: string): Promise<AppSettings> {
   if (!isValidAppLockPin(pin)) throw new SettingsError('invalid_pin');
   const { hash, salt } = await hashSecret(pin);

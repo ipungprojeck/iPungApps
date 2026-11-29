@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -38,7 +38,8 @@ import { db } from '@/db';
 import { useInstallPrompt } from '@/hooks/useInstallPrompt';
 import { useMoney } from '@/hooks/useMoney';
 import { usePreferences } from '@/hooks/usePreferences';
-import { updateIdleTimeout } from '@/lib/auth';
+import { getSettingsForUser, updateIdleTimeout } from '@/lib/auth';
+import { APP_LOCK_DELAY_OPTIONS, VAULT_AUTO_LOCK_OPTIONS } from '@/lib/app-lock';
 import { APP_VERSION } from '@/lib/app-info';
 import {
   BackupError,
@@ -64,7 +65,9 @@ import {
   type SettingsPatch,
 } from '@/lib/settings-service';
 import { changeVaultPin } from '@/lib/vault-service';
+import { isBiometricSupported, registerBiometric } from '@/lib/webauthn';
 import { accentOptions } from '@/lib/theme';
+import { SESSION_TIMEOUT_OPTIONS } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 import type {
   AccentColor,
@@ -128,8 +131,9 @@ export default function SettingsPage() {
   const [lockDisableOpen, setLockDisableOpen] = useState(false);
   const [lockDisablePin, setLockDisablePin] = useState('');
 
-  const [idleDraft, setIdleDraft] = useState<number | null>(null);
   const [idleSaving, setIdleSaving] = useState(false);
+  const [biometricSupported, setBiometricSupported] = useState(false);
+  const [biometricSaving, setBiometricSaving] = useState(false);
 
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
@@ -142,9 +146,49 @@ export default function SettingsPage() {
   const [deleteStage, setDeleteStage] = useState<0 | 1 | 2>(0);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    let active = true;
+    void isBiometricSupported().then((supported) => {
+      if (active) setBiometricSupported(supported);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   if (!user || !settings) return null;
 
-  const idleTimeout = idleDraft ?? settings.idleTimeoutMinutes;
+  const idleTimeoutLabel = (minutes: number) => {
+    switch (minutes) {
+      case 0:
+        return t('settings.idleNever');
+      case 60:
+        return t('settings.idle1Hour');
+      case 480:
+        return t('settings.idle8Hours');
+      case 1440:
+        return t('settings.idle1Day');
+      case 10080:
+        return t('settings.idle7Days');
+      default:
+        return t('settings.idle30Days');
+    }
+  };
+
+  const appLockDelayLabel = (minutes: number) => {
+    switch (minutes) {
+      case 0:
+        return t('settings.lockDelayImmediately');
+      case 1:
+        return t('settings.lockDelay1');
+      case 5:
+        return t('settings.lockDelay5');
+      case 15:
+        return t('settings.lockDelay15');
+      default:
+        return t('settings.lockDelay60');
+    }
+  };
 
   const saveSetting = async (patch: SettingsPatch, message: string): Promise<boolean> => {
     try {
@@ -158,21 +202,50 @@ export default function SettingsPage() {
     }
   };
 
-  const saveIdleTimeout = async () => {
+  const saveIdleTimeout = async (minutes: number) => {
+    const previous = settings.idleTimeoutMinutes;
     setIdleSaving(true);
+    patchSettings({ idleTimeoutMinutes: minutes });
+    setIdleTimeoutMinutes(minutes);
     try {
-      const result = await updateIdleTimeout(user.id, idleTimeout);
+      const result = await updateIdleTimeout(user.id, minutes);
       patchSettings({
         idleTimeoutMinutes: result.idleTimeoutMinutes,
         updatedAt: result.updatedAt,
       });
-      setIdleTimeoutMinutes(idleTimeout);
-      setIdleDraft(null);
       toast.success(t('settings.saved'));
     } catch {
+      patchSettings({ idleTimeoutMinutes: previous });
+      setIdleTimeoutMinutes(previous);
       toast.error(t('settings.saveFailed'));
     } finally {
       setIdleSaving(false);
+    }
+  };
+
+  const toggleBiometric = async (enabled: boolean) => {
+    setBiometricSaving(true);
+    try {
+      if (enabled) {
+        if (!(await isBiometricSupported())) {
+          toast.error(t('settings.biometricUnavailable'));
+          return;
+        }
+        const credentialId = await registerBiometric(user.id, user.displayName);
+        await saveSetting(
+          { biometricLockEnabled: true, biometricCredentialId: credentialId },
+          t('settings.biometricSaved'),
+        );
+      } else {
+        await saveSetting(
+          { biometricLockEnabled: false, biometricCredentialId: '' },
+          t('settings.saved'),
+        );
+      }
+    } catch {
+      toast.error(t('settings.biometricFailed'));
+    } finally {
+      setBiometricSaving(false);
     }
   };
 
@@ -400,7 +473,7 @@ export default function SettingsPage() {
       await restoreBackup(user.id, pendingBackup);
       const [restoredUser, restoredSettings] = await Promise.all([
         db.users.get(user.id),
-        db.settings.where('userId').equals(user.id).first(),
+        getSettingsForUser(user.id),
       ]);
       if (restoredUser) {
         const nextUser = {
@@ -413,7 +486,10 @@ export default function SettingsPage() {
         else delete nextUser.avatarUrl;
         setUser(nextUser);
       }
-      if (restoredSettings) patchSettings(restoredSettings);
+      if (restoredSettings) {
+        patchSettings(restoredSettings);
+        setIdleTimeoutMinutes(restoredSettings.idleTimeoutMinutes);
+      }
       toast.success(t('settings.restoreComplete'));
     } catch (error) {
       toast.error(
@@ -732,28 +808,25 @@ export default function SettingsPage() {
                     <CardDescription>{t('settings.securityDescription')}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-5">
-                    <div className="flex flex-wrap items-end gap-3">
+                    <div className="space-y-2">
                       <Select
                         id="idle-timeout"
                         label={t('settings.idleTimeout')}
                         hint={t('settings.idleTimeoutHint')}
-                        value={String(idleTimeout)}
-                        onChange={(event) => setIdleDraft(Number(event.target.value))}
-                        options={[1, 5, 15, 30, 60].map((minutes) => ({
+                        value={String(settings.idleTimeoutMinutes)}
+                        disabled={idleSaving}
+                        onChange={(event) => void saveIdleTimeout(Number(event.target.value))}
+                        options={SESSION_TIMEOUT_OPTIONS.map((minutes) => ({
                           value: String(minutes),
-                          label: t('settings.minutes', { count: minutes }),
+                          label: idleTimeoutLabel(minutes),
                         }))}
-                        containerClassName="min-w-48 flex-1"
+                        containerClassName="max-w-sm"
                       />
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        loading={idleSaving}
-                        disabled={settings.idleTimeoutMinutes === idleTimeout}
-                        onClick={() => void saveIdleTimeout()}
-                      >
-                        {t('settings.save')}
-                      </Button>
+                      {settings.idleTimeoutMinutes === 0 && (
+                        <p className="max-w-sm text-xs leading-relaxed text-content-muted">
+                          {t('settings.idleNeverHint')}
+                        </p>
+                      )}
                     </div>
                     <div className="rounded-2xl border border-line p-4">
                       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -796,6 +869,55 @@ export default function SettingsPage() {
                       <p className="mt-3 text-xs text-content-muted">
                         {t('settings.appLockEnableHint')}
                       </p>
+                      {settings.appLockEnabled && (
+                        <div className="mt-4 space-y-4 border-t border-line pt-4">
+                          <Select
+                            id="app-lock-delay"
+                            label={t('settings.appLockDelay')}
+                            hint={t('settings.appLockDelayHint')}
+                            value={String(settings.appLockDelayMinutes ?? 0)}
+                            onChange={(event) =>
+                              void saveSetting(
+                                { appLockDelayMinutes: Number(event.target.value) },
+                                t('settings.saved'),
+                              )
+                            }
+                            options={APP_LOCK_DELAY_OPTIONS.map((minutes) => ({
+                              value: String(minutes),
+                              label: appLockDelayLabel(minutes),
+                            }))}
+                            containerClassName="max-w-sm"
+                          />
+                          {biometricSupported && (
+                            <Switch
+                              checked={settings.biometricLockEnabled === true}
+                              disabled={biometricSaving}
+                              onCheckedChange={(checked) => void toggleBiometric(checked)}
+                              label={t('settings.biometric')}
+                              description={t('settings.biometricDescription')}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="border-t border-line pt-4">
+                      <Select
+                        id="vault-auto-lock"
+                        label={t('settings.vaultAutoLock')}
+                        hint={t('settings.vaultAutoLockHint')}
+                        value={String(settings.vaultAutoLockMinutes ?? 5)}
+                        onChange={(event) =>
+                          void saveSetting(
+                            { vaultAutoLockMinutes: Number(event.target.value) },
+                            t('settings.saved'),
+                          )
+                        }
+                        options={VAULT_AUTO_LOCK_OPTIONS.map((minutes) => ({
+                          value: String(minutes),
+                          label: t('settings.minutes', { count: minutes }),
+                        }))}
+                        containerClassName="max-w-sm"
+                      />
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-muted p-4">
                       <div className="flex items-center gap-3">

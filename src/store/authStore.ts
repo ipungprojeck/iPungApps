@@ -1,101 +1,103 @@
 import { create } from 'zustand';
 import { changeLanguage } from '@/i18n';
+import { markFreshLogin, writeLastActivity } from '@/lib/app-lock';
 import { getSettingsForUser, getUserById } from '@/lib/auth';
+import {
+  clearSession,
+  createSession,
+  isSessionExpired,
+  readSession,
+  SESSION_KEY,
+  SESSION_TOUCH_THROTTLE_MS,
+  touchSession,
+  writeSession,
+  type KeyValueStorage,
+  type StoredSession,
+} from '@/lib/session';
 import type { AppSettings, AuthUser } from '@/types';
 import { useUIStore } from './uiStore';
 
-export interface AuthSession {
-  sessionId: string;
-  userId: string;
-  rememberMe: boolean;
-  lastActivity: number;
-  idleTimeoutMinutes: number;
-}
+export type AuthSession = StoredSession;
 
 interface AuthState {
   user: AuthUser | null;
   settings: AppSettings | null;
   session: AuthSession | null;
   status: 'loading' | 'authenticated' | 'anonymous';
-  signIn: (user: AuthUser, settings: AppSettings, rememberMe: boolean) => void;
+  signIn: (user: AuthUser, settings: AppSettings) => void;
   signOut: () => void;
   setUser: (user: AuthUser) => void;
   setSettings: (settings: AppSettings) => void;
   patchSettings: (patch: Partial<AppSettings>) => void;
-  touch: () => void;
+  touch: (force?: boolean) => void;
   setIdleTimeoutMinutes: (minutes: number) => void;
 }
 
-const SESSION_KEY = 'ipungapps-auth-session';
 let lastTouch = 0;
 let restorePromise: Promise<void> | null = null;
 
-function readSession(): AuthSession | null {
+function getLocalStorage(): KeyValueStorage | null {
   try {
-    const stored = localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
-    if (!stored) return null;
-    const session = JSON.parse(stored) as Partial<AuthSession>;
-    if (
-      typeof session.sessionId !== 'string' ||
-      typeof session.userId !== 'string' ||
-      typeof session.lastActivity !== 'number' ||
-      typeof session.idleTimeoutMinutes !== 'number'
-    ) {
-      return null;
-    }
-    return {
-      sessionId: session.sessionId,
-      userId: session.userId,
-      rememberMe: session.rememberMe === true,
-      lastActivity: session.lastActivity,
-      idleTimeoutMinutes: session.idleTimeoutMinutes,
-    };
+    return window.localStorage;
   } catch {
     return null;
   }
 }
 
-function writeSession(session: AuthSession): void {
+/** Older builds kept the session in sessionStorage when "remember me" was off. */
+function readLegacySession(): StoredSession | null {
   try {
-    const storage = session.rememberMe ? localStorage : sessionStorage;
-    const otherStorage = session.rememberMe ? sessionStorage : localStorage;
-    otherStorage.removeItem(SESSION_KEY);
-    storage.setItem(SESSION_KEY, JSON.stringify(session));
+    return readSession(window.sessionStorage);
+  } catch {
+    return null;
+  }
+}
+
+function clearLegacySession(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_KEY);
   } catch {
     return;
   }
 }
 
-function clearStoredSession(): void {
-  try {
-    localStorage.removeItem(SESSION_KEY);
-    sessionStorage.removeItem(SESSION_KEY);
-  } catch {
-    return;
-  }
+function persist(session: StoredSession): void {
+  const storage = getLocalStorage();
+  if (storage) writeSession(storage, session);
+  clearLegacySession();
 }
+
+function clearStoredSession(): void {
+  const storage = getLocalStorage();
+  if (storage) clearSession(storage);
+  clearLegacySession();
+}
+
+const signedOutState = {
+  user: null,
+  settings: null,
+  session: null,
+  status: 'anonymous' as const,
+};
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   settings: null,
   session: null,
   status: 'loading',
-  signIn: (user, settings, rememberMe) => {
-    const session: AuthSession = {
-      sessionId: crypto.randomUUID(),
-      userId: user.id,
-      rememberMe,
-      lastActivity: Date.now(),
-      idleTimeoutMinutes: settings.idleTimeoutMinutes,
-    };
+  signIn: (user, settings) => {
+    const session = createSession(user.id, settings.idleTimeoutMinutes);
     lastTouch = session.lastActivity;
-    writeSession(session);
+    persist(session);
+    const storage = getLocalStorage();
+    if (storage) writeLastActivity(storage, user.id, session.lastActivity);
+    markFreshLogin(user.id);
     set({ user, settings, session, status: 'authenticated' });
   },
   signOut: () => {
     clearStoredSession();
     lastTouch = 0;
-    set({ user: null, settings: null, session: null, status: 'anonymous' });
+    set(signedOutState);
   },
   setUser: (user) => set({ user }),
   setSettings: (settings) => set({ settings }),
@@ -103,14 +105,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set((state) => ({
       settings: state.settings ? { ...state.settings, ...patch } : state.settings,
     })),
-  touch: () => {
+  touch: (force = false) => {
     const session = get().session;
     if (!session) return;
     const now = Date.now();
-    if (now - lastTouch < 15_000) return;
+    if (!force && now - lastTouch < SESSION_TOUCH_THROTTLE_MS) return;
     lastTouch = now;
-    const updated = { ...session, lastActivity: now };
-    writeSession(updated);
+    const updated = touchSession(session, now);
+    persist(updated);
     set({ session: updated });
   },
   setIdleTimeoutMinutes: (idleTimeoutMinutes) => {
@@ -118,7 +120,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!session) return;
     const updated = { ...session, idleTimeoutMinutes, lastActivity: Date.now() };
     lastTouch = updated.lastActivity;
-    writeSession(updated);
+    persist(updated);
     set({ session: updated });
   },
 }));
@@ -126,30 +128,46 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 export async function initializeAuth(): Promise<void> {
   if (restorePromise) return restorePromise;
   restorePromise = (async () => {
-    const session = readSession();
+    const storage = getLocalStorage();
+    let session = storage ? readSession(storage) : null;
     if (!session) {
-      useAuthStore.setState({ user: null, settings: null, session: null, status: 'anonymous' });
+      const legacy = readLegacySession();
+      if (legacy) {
+        session = legacy;
+        if (storage) writeSession(storage, legacy);
+      }
+      clearLegacySession();
+    }
+    if (!session) {
+      useAuthStore.setState(signedOutState);
       return;
     }
-    const idleLimit = session.idleTimeoutMinutes * 60_000;
-    if (Date.now() - session.lastActivity >= idleLimit) {
-      clearStoredSession();
-      useAuthStore.setState({ user: null, settings: null, session: null, status: 'anonymous' });
-      return;
-    }
+
     const [user, settings] = await Promise.all([
       getUserById(session.userId),
       getSettingsForUser(session.userId),
     ]);
     if (!user || !settings) {
       clearStoredSession();
-      useAuthStore.setState({ user: null, settings: null, session: null, status: 'anonymous' });
+      useAuthStore.setState(signedOutState);
       return;
     }
-    lastTouch = Date.now();
+
+    const synced: StoredSession = {
+      ...session,
+      idleTimeoutMinutes: settings.idleTimeoutMinutes,
+    };
+    if (isSessionExpired(synced)) {
+      clearStoredSession();
+      useAuthStore.setState(signedOutState);
+      return;
+    }
+
+    persist(synced);
+    lastTouch = synced.lastActivity;
     useUIStore.getState().setTheme(settings.theme);
     void changeLanguage(settings.locale);
-    useAuthStore.setState({ user, settings, session, status: 'authenticated' });
+    useAuthStore.setState({ user, settings, session: synced, status: 'authenticated' });
   })();
   return restorePromise;
 }
