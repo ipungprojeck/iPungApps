@@ -15,6 +15,7 @@ import {
   type StoredSession,
 } from '@/lib/session';
 import type { AppSettings, AuthUser } from '@/types';
+import { useBalancePrivacyStore } from './balancePrivacyStore';
 import { useUIStore } from './uiStore';
 
 export type AuthSession = StoredSession;
@@ -80,12 +81,18 @@ const signedOutState = {
   status: 'anonymous' as const,
 };
 
+function resetToSignedOut(): void {
+  useBalancePrivacyStore.getState().clearUser();
+  useAuthStore.setState(signedOutState);
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   settings: null,
   session: null,
   status: 'loading',
   signIn: (user, settings) => {
+    useBalancePrivacyStore.getState().hydrateForUser(user.id, settings.privacy?.hideBalance);
     const session = createSession(user.id, settings.idleTimeoutMinutes);
     lastTouch = session.lastActivity;
     persist(session);
@@ -97,6 +104,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   signOut: () => {
     clearStoredSession();
     lastTouch = 0;
+    useBalancePrivacyStore.getState().clearUser();
     set(signedOutState);
   },
   setUser: (user) => set({ user }),
@@ -139,7 +147,7 @@ export async function initializeAuth(): Promise<void> {
       clearLegacySession();
     }
     if (!session) {
-      useAuthStore.setState(signedOutState);
+      resetToSignedOut();
       return;
     }
 
@@ -149,7 +157,7 @@ export async function initializeAuth(): Promise<void> {
     ]);
     if (!user || !settings) {
       clearStoredSession();
-      useAuthStore.setState(signedOutState);
+      resetToSignedOut();
       return;
     }
 
@@ -159,7 +167,7 @@ export async function initializeAuth(): Promise<void> {
     };
     if (isSessionExpired(synced)) {
       clearStoredSession();
-      useAuthStore.setState(signedOutState);
+      resetToSignedOut();
       return;
     }
 
@@ -167,6 +175,7 @@ export async function initializeAuth(): Promise<void> {
     lastTouch = synced.lastActivity;
     useUIStore.getState().setTheme(settings.theme);
     void changeLanguage(settings.locale);
+    useBalancePrivacyStore.getState().hydrateForUser(user.id, settings.privacy?.hideBalance);
     useAuthStore.setState({ user, settings, session: synced, status: 'authenticated' });
   })();
   return restorePromise;

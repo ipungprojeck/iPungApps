@@ -31,11 +31,25 @@ export function getSaleProfitMinor(
   sale: BusinessSale,
   adjustments: readonly BusinessAdjustment[],
 ): number {
+  const refunds = getAdjustmentsTotalMinor(adjustments, 'refund');
+  const refundProfit =
+    sale.salePriceMinor > 0
+      ? Math.round(((sale.salePriceMinor - sale.costMinor) * refunds) / sale.salePriceMinor)
+      : 0;
+  const lastRefund = [...adjustments]
+    .filter((adjustment) => adjustment.kind === 'refund')
+    .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt))
+    .at(-1);
+  const writeoff =
+    refunds >= sale.salePriceMinor && lastRefund?.refundDisposition !== 'return_to_stock'
+      ? sale.costMinor
+      : 0;
   return (
     sale.salePriceMinor -
     sale.costMinor -
-    getAdjustmentsTotalMinor(adjustments, 'refund') -
-    getAdjustmentsTotalMinor(adjustments, 'replacement')
+    refundProfit -
+    getAdjustmentsTotalMinor(adjustments, 'replacement') -
+    writeoff
   );
 }
 
@@ -60,7 +74,28 @@ export function getSaleRealizedProfitMinor(
   if (sale.salePriceMinor <= 0) return 0;
   const profit = getSaleProfitMinor(sale, adjustments);
   const collected = Math.min(getSaleCollectedMinor(sale, debtPaidMinor), sale.salePriceMinor);
-  return Math.round((profit * collected) / sale.salePriceMinor);
+  const collectedBaseProfit = Math.round(
+    ((sale.salePriceMinor - sale.costMinor) * collected) / sale.salePriceMinor,
+  );
+  const refunds = getAdjustmentsTotalMinor(adjustments, 'refund');
+  const refundProfit =
+    sale.salePriceMinor > 0
+      ? Math.round(((sale.salePriceMinor - sale.costMinor) * refunds) / sale.salePriceMinor)
+      : 0;
+  const writeoff = Math.max(
+    0,
+    sale.salePriceMinor -
+      sale.costMinor -
+      profit -
+      getAdjustmentsTotalMinor(adjustments, 'replacement') -
+      refundProfit,
+  );
+  return (
+    collectedBaseProfit -
+    refundProfit -
+    getAdjustmentsTotalMinor(adjustments, 'replacement') -
+    writeoff
+  );
 }
 
 export function getProfitMarginPercent(profitMinor: number, revenueMinor: number): number | null {

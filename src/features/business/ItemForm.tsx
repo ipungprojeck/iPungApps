@@ -45,7 +45,13 @@ import {
 } from '@/lib/vault-service';
 import { useAuthStore } from '@/store/authStore';
 import { useVaultStore } from '@/store/vaultStore';
-import type { BusinessItem, BusinessItemStatus, CredentialPayload, VaultMeta } from '@/types';
+import type {
+  BusinessItem,
+  BusinessItemStatus,
+  CredentialPayload,
+  VaultMeta,
+  Wallet,
+} from '@/types';
 import { PlanningEditor } from '@/features/planning-shared/PlanningEditor';
 import {
   definedProperties,
@@ -54,6 +60,7 @@ import {
   minorToMajor,
   supportedCurrencyOptions,
   todayDate,
+  walletLabel,
 } from '@/features/planning-shared/planning-utils';
 import { CredentialEditor } from './CredentialEditor';
 
@@ -73,6 +80,7 @@ const itemSchema = z
       .number('business.validation.buyRequired')
       .nonnegative('business.validation.priceInvalid')
       .nullable(),
+    walletId: z.string().min(1, 'business.validation.walletRequired'),
     plannedSellPrice: z
       .number('business.validation.sellRequired')
       .nonnegative('business.validation.priceInvalid')
@@ -145,6 +153,9 @@ interface ItemFormProps {
   platformSuggestions: readonly string[];
   onClose: () => void;
   onSaved?: (item: BusinessItem) => void;
+  wallets: readonly Wallet[];
+  walletBalances: ReadonlyMap<string, number>;
+  defaultWalletId: string;
 }
 
 function mergeCredentialPayload(
@@ -166,6 +177,9 @@ export function ItemForm({
   platformSuggestions,
   onClose,
   onSaved,
+  wallets,
+  walletBalances,
+  defaultWalletId,
 }: ItemFormProps) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
@@ -221,6 +235,7 @@ export function ItemForm({
           }
         : { buyPrice: null, plannedSellPrice: null }),
       currency: existing?.currency ?? money.baseCurrency,
+      walletId: existing?.buyWalletId ?? defaultWalletId,
       buyDate: existing?.buyDate ?? todayDate(),
       status: existing?.status ?? 'in_stock',
       expiryDate: existing?.expiryDate ?? '',
@@ -231,6 +246,16 @@ export function ItemForm({
 
   const currency = useWatch({ control, name: 'currency' }) ?? money.baseCurrency;
   const buyMajor = useWatch({ control, name: 'buyPrice' });
+  const selectedWalletId = useWatch({ control, name: 'walletId' }) ?? '';
+  const selectedWallet = wallets.find((wallet) => wallet.id === selectedWalletId);
+  const selectedBalance = selectedWallet ? (walletBalances.get(selectedWallet.id) ?? 0) : 0;
+  const purchaseInWalletCurrency =
+    buyMajor == null || !selectedWallet
+      ? null
+      : convertMoney(majorToMinor(buyMajor, currency), currency, selectedWallet.currency, {
+          rates: money.rates,
+          rateBaseCurrency: money.baseCurrency,
+        });
   const sellMajor = useWatch({ control, name: 'plannedSellPrice' });
   const profitMinor =
     buyMajor != null && sellMajor != null
@@ -336,6 +361,7 @@ export function ItemForm({
     setSaving(true);
     const input: BusinessItemInput = {
       name: values.name.trim(),
+      walletId: values.walletId,
       platform: values.platform.trim(),
       supplier: values.supplier.trim(),
       buyPriceMinor: majorToMinor(values.buyPrice ?? 0, values.currency),
@@ -349,8 +375,14 @@ export function ItemForm({
     };
     try {
       const saved = existing
-        ? await updateBusinessItem(user.id, existing.id, input)
-        : await createBusinessItem(user.id, input);
+        ? await updateBusinessItem(user.id, existing.id, input, {
+            baseCurrency: money.baseCurrency,
+            rates: money.rates,
+          })
+        : await createBusinessItem(user.id, input, {
+            baseCurrency: money.baseCurrency,
+            rates: money.rates,
+          });
       await saveCredentialWithKey(user.id, saved.id, payload, key);
       toast.success(t(existing ? 'business.items.updated' : 'business.items.created'));
       onSaved?.(saved);
@@ -612,6 +644,17 @@ export function ItemForm({
               />
             )}
           />
+          <Select
+            label={t('business.form.paidFromWallet')}
+            options={wallets
+              .filter((wallet) => !wallet.deletedAt && !wallet.isArchived)
+              .map((wallet) => ({
+                value: wallet.id,
+                label: `${walletLabel(wallet, t)} · ${wallet.currency}`,
+              }))}
+            error={errors.walletId?.message ? t(errors.walletId.message) : undefined}
+            {...register('walletId')}
+          />
           <Controller
             control={control}
             name="plannedSellPrice"
@@ -660,6 +703,20 @@ export function ItemForm({
             {...register('warrantyDays')}
           />
         </div>
+
+        {selectedWallet &&
+          purchaseInWalletCurrency != null &&
+          purchaseInWalletCurrency > selectedBalance && (
+            <p
+              role="status"
+              className="rounded-xl bg-warning-50 p-3 text-xs text-warning-800 dark:bg-warning-500/10 dark:text-warning-200"
+            >
+              {t('business.form.insufficientWallet', {
+                wallet: walletLabel(selectedWallet, t),
+                balance: money.format(selectedBalance, selectedWallet.currency),
+              })}
+            </p>
+          )}
 
         <Textarea
           label={t('business.form.notes')}

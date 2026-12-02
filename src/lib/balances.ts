@@ -32,7 +32,12 @@ export function getTransactionWalletImpactMinor(transaction: Transaction): numbe
   if (!isPostedTransaction(transaction)) return 0;
   const amount = transaction.walletAmountMinor ?? transaction.amountMinor;
   if (transaction.type === 'income' || transaction.type === 'debt_in') return amount;
-  if (transaction.type === 'expense' || transaction.type === 'debt_out') return -amount;
+  if (
+    transaction.type === 'expense' ||
+    transaction.type === 'debt_out' ||
+    transaction.type === 'inventory_purchase'
+  )
+    return -amount;
   return transaction.transferLeg === 'destination' ? amount : -amount;
 }
 

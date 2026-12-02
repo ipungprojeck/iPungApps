@@ -25,6 +25,7 @@ import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import type { ThemePreference } from '@/types';
 import { DebtNotifications } from '@/features/debts/DebtNotifications';
+import { BusinessLedgerMigrationDialog } from '@/features/business/BusinessLedgerMigrationDialog';
 import { InstallPromptBanner } from './InstallPromptBanner';
 import {
   mobilePrimaryNavigation,
@@ -513,6 +514,8 @@ export function AppLayout() {
           onOpenMenu={() => setMobileMenuOpen(true)}
           onOpenQuickAdd={() => setQuickAddOpen(true)}
         />
+
+        <BusinessLedgerMigrationDialog />
 
         <Suspense fallback={null}>
           <ShellOverlays

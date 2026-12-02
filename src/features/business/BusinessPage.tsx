@@ -42,6 +42,7 @@ import { Select } from '@/components/ui/Select';
 import { StatCard, StatGrid } from '@/components/ui/StatCard';
 import { Tabs } from '@/components/ui/Tabs';
 import { db } from '@/db';
+import { calculateWalletBalances } from '@/lib/balances';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useMoney } from '@/hooks/useMoney';
 import {
@@ -80,6 +81,7 @@ import type {
   SalePaymentStatus,
   VaultMeta,
   Wallet as WalletRecord,
+  Transaction,
 } from '@/types';
 import { PlanningCollection, PlanningItem } from '@/features/planning-shared/PlanningCollection';
 import { PlanningLoading, PlanningShell } from '@/features/planning-shared/PlanningShell';
@@ -99,6 +101,7 @@ interface BusinessData {
   wallets: WalletRecord[];
   debts: Debt[];
   debtPayments: DebtPayment[];
+  transactions: Transaction[];
   vaultMeta: VaultMeta | undefined;
 }
 
@@ -232,49 +235,69 @@ export default function BusinessPage() {
 
   const data = useLiveQuery<BusinessData | undefined>(async () => {
     if (!user) return undefined;
-    const [items, sales, adjustments, credentials, wallets, debts, debtPayments, vaultMeta] =
-      await Promise.all([
-        db.businessItems
-          .where('userId')
-          .equals(user.id)
-          .filter((item) => !item.deletedAt)
-          .toArray(),
-        db.businessSales
-          .where('userId')
-          .equals(user.id)
-          .filter((sale) => !sale.deletedAt)
-          .toArray(),
-        db.businessAdjustments
-          .where('userId')
-          .equals(user.id)
-          .filter((adjustment) => !adjustment.deletedAt)
-          .toArray(),
-        db.accountCredentials
-          .where('userId')
-          .equals(user.id)
-          .filter((row) => !row.deletedAt)
-          .toArray(),
-        db.wallets
-          .where('userId')
-          .equals(user.id)
-          .filter((wallet) => !wallet.deletedAt)
-          .toArray(),
-        db.debts
-          .where('userId')
-          .equals(user.id)
-          .filter((debt) => !debt.deletedAt)
-          .toArray(),
-        db.debtPayments
-          .where('userId')
-          .equals(user.id)
-          .filter((payment) => !payment.deletedAt)
-          .toArray(),
-        db.vaultMeta.get(user.id),
-      ]);
+    const [
+      items,
+      sales,
+      adjustments,
+      credentials,
+      wallets,
+      debts,
+      debtPayments,
+      transactions,
+      vaultMeta,
+    ] = await Promise.all([
+      db.businessItems
+        .where('userId')
+        .equals(user.id)
+        .filter((item) => !item.deletedAt)
+        .toArray(),
+      db.businessSales
+        .where('userId')
+        .equals(user.id)
+        .filter((sale) => !sale.deletedAt)
+        .toArray(),
+      db.businessAdjustments
+        .where('userId')
+        .equals(user.id)
+        .filter((adjustment) => !adjustment.deletedAt)
+        .toArray(),
+      db.accountCredentials
+        .where('userId')
+        .equals(user.id)
+        .filter((row) => !row.deletedAt)
+        .toArray(),
+      db.wallets
+        .where('userId')
+        .equals(user.id)
+        .filter((wallet) => !wallet.deletedAt)
+        .toArray(),
+      db.debts
+        .where('userId')
+        .equals(user.id)
+        .filter((debt) => !debt.deletedAt)
+        .toArray(),
+      db.debtPayments
+        .where('userId')
+        .equals(user.id)
+        .filter((payment) => !payment.deletedAt)
+        .toArray(),
+      db.transactions.where('userId').equals(user.id).toArray(),
+      db.vaultMeta.get(user.id),
+    ]);
     items.sort((left, right) => right.buyDate.localeCompare(left.buyDate));
     sales.sort((left, right) => right.soldAt.localeCompare(left.soldAt));
     wallets.sort((left, right) => left.name.localeCompare(right.name));
-    return { items, sales, adjustments, credentials, wallets, debts, debtPayments, vaultMeta };
+    return {
+      items,
+      sales,
+      adjustments,
+      credentials,
+      wallets,
+      debts,
+      debtPayments,
+      transactions,
+      vaultMeta,
+    };
   }, [user?.id]);
 
   useEffect(() => {
@@ -1987,6 +2010,15 @@ export default function BusinessPage() {
           key={editingItem?.id ?? 'new'}
           open
           platformSuggestions={platformOptions}
+          wallets={data.wallets}
+          walletBalances={calculateWalletBalances(data.wallets, data.transactions)}
+          defaultWalletId={
+            [...data.items]
+              .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+              .find((item) => item.buyWalletId)?.buyWalletId ??
+            data.wallets.find((wallet) => !wallet.isArchived)?.id ??
+            ''
+          }
           {...(editingItem ? { existing: editingItem } : {})}
           {...(editingItem ? { hasSale: saleByItemId.has(editingItem.id) } : {})}
           onClose={() => setEditor({ open: false })}

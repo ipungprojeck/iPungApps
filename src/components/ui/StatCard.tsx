@@ -42,8 +42,6 @@ export interface StatCardProps {
   tone?: StatCardTone;
   delta?: ReactNode;
   alert?: boolean;
-  masked?: boolean;
-  maskedLabel?: string;
   className?: string;
 }
 
@@ -81,8 +79,6 @@ export function StatCard({
   tone = 'brand',
   delta,
   alert = false,
-  masked = false,
-  maskedLabel,
   className,
 }: StatCardProps) {
   return (
@@ -124,15 +120,8 @@ export function StatCard({
           <p
             className="mt-0.5 min-w-0 font-bold leading-tight tracking-tight text-content tabular-nums [overflow-wrap:anywhere]"
             style={{ fontSize: 'clamp(0.95rem, 4vw, 1.35rem)' }}
-            {...(masked && maskedLabel ? { 'aria-label': maskedLabel } : {})}
           >
-            {masked ? (
-              <span aria-hidden="true" className="tracking-[0.15em]">
-                ••••••
-              </span>
-            ) : (
-              value
-            )}
+            {value}
           </p>
         </div>
         <p

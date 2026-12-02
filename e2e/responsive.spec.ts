@@ -120,7 +120,7 @@ test('all main pages stay within the viewport from 360px to 1920px', async ({ pa
 });
 
 test('dark mode stays within the viewport with usable touch targets', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await page.emulateMedia({ colorScheme: 'dark' });
   const account = makeAccount();
   await registerAccount(page, account);
@@ -132,7 +132,7 @@ test('dark mode stays within the viewport with usable touch targets', async ({ p
 
   for (const width of [360, 390, 768, 1440] as const) {
     await page.setViewportSize({ width, height: width < 768 ? 780 : 900 });
-    for (const route of ['/', '/transactions', '/debts', '/reports'] as const) {
+    for (const route of routes) {
       await page.goto(route);
       await expect(page.locator('#main-content')).toBeVisible();
       await page.waitForTimeout(400);

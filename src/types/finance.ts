@@ -11,7 +11,8 @@ import type { PaymentMethod } from './business';
 export type UserRole = 'owner' | 'member';
 export type WalletType = 'cash' | 'bank' | 'e_wallet' | 'credit_card' | 'savings' | 'other';
 export type CategoryKind = 'income' | 'expense';
-export type TransactionType = 'income' | 'expense' | 'transfer' | 'debt_out' | 'debt_in';
+export type TransactionType =
+  'income' | 'expense' | 'transfer' | 'debt_out' | 'debt_in' | 'inventory_purchase';
 export type CashflowTransactionType = 'income' | 'expense';
 export type EditableTransactionType = 'income' | 'expense' | 'transfer';
 export type DebtLedgerTransactionType = 'debt_out' | 'debt_in';
@@ -95,6 +96,7 @@ export interface Transaction extends SoftDeletableRecord {
   recurringTransactionId?: EntityId;
   recurringOccurrenceDate?: ISODate;
   businessSaleId?: EntityId;
+  businessItemId?: EntityId;
   debtId?: EntityId;
   debtPaymentId?: EntityId;
   paymentMethod?: PaymentMethod;
@@ -142,6 +144,7 @@ export interface Debt extends SoftDeletableRecord {
   walletId?: EntityId;
   /** Wallet ledger entry created when the debt was opened. */
   openingTransactionId?: EntityId;
+  profitCategoryId?: EntityId;
 }
 
 export interface DebtPayment extends SoftDeletableRecord {

@@ -7,6 +7,7 @@ import {
   Clock3,
   Database,
   Download,
+  Eye,
   Info,
   KeyRound,
   Languages,
@@ -36,6 +37,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { db } from '@/db';
 import { useInstallPrompt } from '@/hooks/useInstallPrompt';
+import { useBalancePrivacy } from '@/hooks/useBalancePrivacy';
 import { useMoney } from '@/hooks/useMoney';
 import { usePreferences } from '@/hooks/usePreferences';
 import { getSettingsForUser, updateIdleTimeout } from '@/lib/auth';
@@ -51,6 +53,7 @@ import {
   type BackupFile,
 } from '@/lib/backup-service';
 import { downloadBlob } from '@/lib/data-portability';
+import { runDataIntegrityCheck, type IntegrityReport } from '@/lib/integrity-check';
 import { FinanceError } from '@/lib/finance-errors';
 import {
   APP_LOCK_PIN_MAX_LENGTH,
@@ -103,6 +106,7 @@ export default function SettingsPage() {
   const patchSettings = useAuthStore((state) => state.patchSettings);
   const setIdleTimeoutMinutes = useAuthStore((state) => state.setIdleTimeoutMinutes);
   const signOut = useAuthStore((state) => state.signOut);
+  const { hideBalance, setHideBalance } = useBalancePrivacy();
   const { saveTheme, saveLanguage } = usePreferences();
   const installPrompt = useInstallPrompt();
 
@@ -141,6 +145,8 @@ export default function SettingsPage() {
   const [notificationSaving, setNotificationSaving] = useState(false);
 
   const [busy, setBusy] = useState<UpdateKey>(null);
+  const [integrityBusy, setIntegrityBusy] = useState(false);
+  const [integrityReport, setIntegrityReport] = useState<IntegrityReport>();
   const [pendingBackup, setPendingBackup] = useState<BackupFile | null>(null);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [deleteStage, setDeleteStage] = useState<0 | 1 | 2>(0);
@@ -452,6 +458,27 @@ export default function SettingsPage() {
     }
   };
 
+  const checkIntegrity = async () => {
+    if (!user) return;
+    setIntegrityBusy(true);
+    try {
+      const report = await runDataIntegrityCheck(user.id);
+      setIntegrityReport(report);
+      if (report.issues.length === 0) toast.success(t('settings.integrity.clean'));
+      else toast.warning(t('settings.integrity.issues', { count: report.issues.length }));
+    } catch (caught) {
+      toast.error(
+        t(
+          caught instanceof FinanceError
+            ? `finance.errors.${caught.code}`
+            : 'settings.integrity.failed',
+        ),
+      );
+    } finally {
+      setIntegrityBusy(false);
+    }
+  };
+
   const pickBackup = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -618,6 +645,28 @@ export default function SettingsPage() {
                         </p>
                       </div>
                     </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Eye className="h-5 w-5 text-brand-500" aria-hidden="true" />
+                      {t('settings.privacy')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.privacyDescription')}</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Switch
+                      checked={hideBalance}
+                      onCheckedChange={(checked) =>
+                        void setHideBalance(checked).catch(() =>
+                          toast.error(t('settings.saveFailed')),
+                        )
+                      }
+                      label={t('settings.hideBalanceByDefault')}
+                      description={t('settings.hideBalanceByDefaultHint')}
+                    />
                   </CardContent>
                 </Card>
 
@@ -1036,6 +1085,43 @@ export default function SettingsPage() {
                       </Button>
                     </div>
                     <p className="text-xs text-content-muted">{t('settings.exportBackupHint')}</p>
+                    {import.meta.env.DEV && (
+                      <div className="space-y-3">
+                        <Button
+                          variant="secondary"
+                          loading={integrityBusy}
+                          onClick={() => void checkIntegrity()}
+                        >
+                          {t('settings.integrity.run')}
+                        </Button>
+                        {integrityReport && (
+                          <div
+                            className="rounded-2xl border border-line bg-surface-muted/60 p-4 text-sm"
+                            aria-live="polite"
+                          >
+                            <p className="font-semibold text-content">
+                              {integrityReport.issues.length === 0
+                                ? t('settings.integrity.clean')
+                                : t('settings.integrity.issues', {
+                                    count: integrityReport.issues.length,
+                                  })}
+                            </p>
+                            <p className="mt-1 text-xs text-content-muted">
+                              {t('settings.integrity.checkedAt', {
+                                date: money.formatDate(integrityReport.checkedAt),
+                              })}
+                            </p>
+                            {integrityReport.issues.length > 0 && (
+                              <ul className="mt-3 list-disc space-y-1 pl-5 text-expense-700 dark:text-expense-300">
+                                {integrityReport.issues.map((issue) => (
+                                  <li key={issue}>{issue}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <input
                       ref={restoreInputRef}
                       type="file"

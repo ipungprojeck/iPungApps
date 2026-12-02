@@ -68,13 +68,13 @@ function adjustment(
 describe('sale profit calculations', () => {
   it('subtracts refunds and replacements from gross profit', () => {
     expect(getSaleProfitMinor(sale(), [])).toBe(15_000);
-    expect(getSaleProfitMinor(sale(), [adjustment('refund', 5_000)])).toBe(10_000);
+    expect(getSaleProfitMinor(sale(), [adjustment('refund', 5_000)])).toBe(13_333);
     expect(
       getSaleProfitMinor(sale(), [
         adjustment('refund', 5_000),
         adjustment('replacement', 30_000, { id: 'replacement-1' }),
       ]),
-    ).toBe(-20_000);
+    ).toBe(-16_667);
   });
 
   it('recognizes profit only for the collected share of the sale', () => {
@@ -121,8 +121,8 @@ describe('sale profit calculations', () => {
     );
     expect(totals.revenueMinor).toBe(105_000);
     expect(totals.buyTotalMinor).toBe(60_000);
-    expect(totals.profitMinor).toBe(30_000);
-    expect(totals.realizedProfitMinor).toBe(10_000);
+    expect(totals.profitMinor).toBe(33_333);
+    expect(totals.realizedProfitMinor).toBe(13_333);
     expect(totals.outstandingMinor).toBe(60_000);
     expect(totals.soldCount).toBe(2);
     expect(totals.inStockCount).toBe(1);

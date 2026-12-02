@@ -38,6 +38,7 @@ import type {
   BusinessAdjustmentKind,
   BusinessItem,
   BusinessSale,
+  RefundDisposition,
   Wallet,
 } from '@/types';
 import { PlanningEditor } from '@/features/planning-shared/PlanningEditor';
@@ -74,6 +75,7 @@ export function SaleDetail({
   const user = useAuthStore((state) => state.user);
   const [adjusting, setAdjusting] = useState(false);
   const [kind, setKind] = useState<BusinessAdjustmentKind>('refund');
+  const [refundDisposition, setRefundDisposition] = useState<RefundDisposition>('loss');
   const [amount, setAmount] = useState<number | null>(null);
   const [occurredAt, setOccurredAt] = useState(todayDate());
   const [note, setNote] = useState('');
@@ -100,6 +102,7 @@ export function SaleDetail({
 
   const openAdjustment = () => {
     setKind('refund');
+    setRefundDisposition('loss');
     setAmount(null);
     setOccurredAt(todayDate());
     setNote('');
@@ -118,12 +121,19 @@ export function SaleDetail({
     setSaving(true);
     setAdjustError(undefined);
     try {
-      await addBusinessAdjustment(user.id, sale.id, {
-        kind,
-        amountMinor,
-        occurredAt,
-        note: note.trim(),
-      });
+      await addBusinessAdjustment(
+        user.id,
+        sale.id,
+        {
+          kind,
+          amountMinor,
+          occurredAt,
+          note: note.trim(),
+          walletId: sale.walletId ?? item.buyWalletId,
+          refundDisposition,
+        },
+        { baseCurrency: money.baseCurrency, rates: money.rates },
+      );
       toast.success(t('business.adjustments.created'));
       setAdjusting(false);
     } catch (caught) {
@@ -433,6 +443,22 @@ export function SaleDetail({
               { value: 'replacement', label: t('business.adjustments.kinds.replacement') },
             ]}
           />
+          {kind === 'refund' && (
+            <Select
+              label={t('business.adjustments.refundDisposition')}
+              value={refundDisposition}
+              onChange={(event) =>
+                setRefundDisposition(event.currentTarget.value as RefundDisposition)
+              }
+              options={[
+                {
+                  value: 'return_to_stock',
+                  label: t('business.adjustments.dispositions.return_to_stock'),
+                },
+                { value: 'loss', label: t('business.adjustments.dispositions.loss') },
+              ]}
+            />
+          )}
           <CurrencyInput
             label={t('business.adjustments.amount')}
             currency={sale.currency}

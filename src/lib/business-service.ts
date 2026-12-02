@@ -5,6 +5,7 @@ import {
   isSellableStatus,
 } from '@/lib/business-calculations';
 import { convertMoney } from '@/lib/currency';
+import { ensureBusinessProfitCategory } from '@/lib/defaults';
 import { createDebt, deleteDebt, updateDebt, type DebtInput } from '@/lib/debt-service';
 import { FinanceError } from '@/lib/finance-errors';
 import type { RateContext } from '@/lib/transaction-service';
@@ -17,6 +18,7 @@ import type {
   BusinessSale,
   CurrencyCode,
   DebtPayment,
+  RefundDisposition,
   SalePaymentStatus,
   Transaction,
   Wallet,
@@ -27,6 +29,7 @@ export interface BusinessItemInput {
   platform?: string | undefined;
   supplier?: string | undefined;
   buyPriceMinor: number;
+  walletId: string;
   plannedSellPriceMinor: number;
   currency: CurrencyCode;
   buyDate: string;
@@ -52,6 +55,8 @@ export interface BusinessAdjustmentInput {
   kind: BusinessAdjustmentKind;
   amountMinor: number;
   occurredAt: string;
+  walletId?: string | undefined;
+  refundDisposition?: RefundDisposition | undefined;
   note?: string | undefined;
 }
 
@@ -131,7 +136,23 @@ async function getActiveSaleForItem(
     .equals(userId)
     .filter((sale) => !sale.deletedAt && sale.businessItemId === itemId)
     .toArray();
-  return sales[0];
+  for (const sale of sales) {
+    const adjustments = await db.businessAdjustments
+      .where('saleId')
+      .equals(sale.id)
+      .filter((adjustment) => !adjustment.deletedAt)
+      .toArray();
+    const refunds = getAdjustmentsTotalMinor(adjustments, 'refund');
+    const lastRefund = adjustments
+      .filter((adjustment) => adjustment.kind === 'refund')
+      .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt))
+      .at(-1);
+    if (refunds >= sale.salePriceMinor && lastRefund?.refundDisposition === 'return_to_stock') {
+      continue;
+    }
+    return sale;
+  }
+  return undefined;
 }
 
 async function getDebtPayments(debtId: string): Promise<DebtPayment[]> {
@@ -178,6 +199,7 @@ function receivableInput(
   input: Pick<BusinessSaleInput, 'buyerName' | 'buyerContact' | 'soldAt'>,
   amountMinor: number,
   costMinor: number,
+  profitCategoryId?: string,
 ): DebtInput {
   const description = item.platform ? `${item.name} · ${item.platform}` : item.name;
   return {
@@ -190,6 +212,7 @@ function receivableInput(
     originalAmountMinor: amountMinor,
     currency: item.currency,
     openedAt: toOccurredAt(input.soldAt),
+    ...(profitCategoryId ? { profitCategoryId } : {}),
   };
 }
 
@@ -209,12 +232,14 @@ function buildSaleTransaction(
   userId: string,
   item: BusinessItem,
   saleId: string,
-  amountMinor: number,
   soldAt: string,
   wallet: Wallet,
   context: RateContext,
   note: string | undefined,
-  id: string = crypto.randomUUID(),
+  profitCategoryId: string,
+  type: 'income' | 'expense',
+  amountMinor: number,
+  id: string | undefined = crypto.randomUUID(),
   createdAt: string = now(),
 ): Transaction {
   const timestamp = now();
@@ -222,7 +247,7 @@ function buildSaleTransaction(
     id,
     userId,
     walletId: wallet.id,
-    type: 'income',
+    type,
     amountMinor,
     currency: item.currency,
     exchangeRate: getRate(item.currency, context),
@@ -233,80 +258,268 @@ function buildSaleTransaction(
     status: 'cleared',
     tags: [],
     businessSaleId: saleId,
+    categoryId: profitCategoryId,
     ...(note?.trim() ? { note: note.trim() } : {}),
     createdAt,
     updatedAt: timestamp,
   };
 }
 
+function buildPurchaseTransaction(
+  userId: string,
+  item: Pick<BusinessItem, 'id' | 'buyPriceMinor' | 'currency' | 'buyDate'>,
+  wallet: Wallet,
+  context: RateContext,
+  id: string | undefined = crypto.randomUUID(),
+  createdAt = now(),
+): Transaction {
+  const timestamp = now();
+  return {
+    id,
+    userId,
+    walletId: wallet.id,
+    type: 'inventory_purchase',
+    amountMinor: item.buyPriceMinor,
+    currency: item.currency,
+    exchangeRate: getRate(item.currency, context),
+    exchangeRateBase: context.baseCurrency,
+    walletAmountMinor: convertAtPosting(
+      item.buyPriceMinor,
+      item.currency,
+      wallet.currency,
+      context,
+    ),
+    walletCurrency: wallet.currency,
+    occurredAt: toOccurredAt(item.buyDate),
+    status: 'cleared',
+    tags: [],
+    businessItemId: item.id,
+    createdAt,
+    updatedAt: timestamp,
+  };
+}
+
+function buildPrincipalTransaction(
+  userId: string,
+  item: BusinessItem,
+  saleId: string,
+  amountMinor: number,
+  soldAt: string,
+  wallet: Wallet,
+  context: RateContext,
+  id: string | undefined = crypto.randomUUID(),
+  createdAt = now(),
+): Transaction {
+  const timestamp = now();
+  return {
+    id,
+    userId,
+    walletId: wallet.id,
+    type: 'debt_in',
+    amountMinor,
+    currency: item.currency,
+    exchangeRate: getRate(item.currency, context),
+    exchangeRateBase: context.baseCurrency,
+    walletAmountMinor: convertAtPosting(amountMinor, item.currency, wallet.currency, context),
+    walletCurrency: wallet.currency,
+    occurredAt: toOccurredAt(soldAt),
+    status: 'cleared',
+    tags: [],
+    businessSaleId: saleId,
+    businessItemId: item.id,
+    createdAt,
+    updatedAt: timestamp,
+  };
+}
+
+function getCollectedProfitMinor(
+  salePriceMinor: number,
+  costMinor: number,
+  collectedMinor: number,
+): number {
+  return salePriceMinor > 0
+    ? Math.round(((salePriceMinor - costMinor) * collectedMinor) / salePriceMinor)
+    : 0;
+}
+
 export async function createBusinessItem(
   userId: string,
   input: BusinessItemInput,
+  context: RateContext,
 ): Promise<BusinessItem> {
   assertItemInput(input);
-  const timestamp = now();
-  const item: BusinessItem = {
-    id: crypto.randomUUID(),
-    userId,
-    name: input.name.trim(),
-    platform: input.platform?.trim() ?? '',
-    buyPriceMinor: input.buyPriceMinor,
-    plannedSellPriceMinor: input.plannedSellPriceMinor,
-    currency: input.currency,
-    buyDate: input.buyDate,
-    status: input.status,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    ...(input.supplier?.trim() ? { supplier: input.supplier.trim() } : {}),
-    ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
-    ...(input.expiryDate ? { expiryDate: input.expiryDate } : {}),
-    ...(input.warrantyDays != null ? { warrantyDays: input.warrantyDays } : {}),
-  };
-  await db.businessItems.add(item);
-  return item;
+  return db.transaction('rw', [db.businessItems, db.transactions, db.wallets], async () => {
+    const wallet = await getActiveWallet(userId, input.walletId);
+    const timestamp = now();
+    const item: BusinessItem = {
+      id: crypto.randomUUID(),
+      userId,
+      name: input.name.trim(),
+      platform: input.platform?.trim() ?? '',
+      buyPriceMinor: input.buyPriceMinor,
+      buyWalletId: wallet.id,
+      plannedSellPriceMinor: input.plannedSellPriceMinor,
+      currency: input.currency,
+      buyDate: input.buyDate,
+      status: input.status,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      ...(input.supplier?.trim() ? { supplier: input.supplier.trim() } : {}),
+      ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+      ...(input.expiryDate ? { expiryDate: input.expiryDate } : {}),
+      ...(input.warrantyDays != null ? { warrantyDays: input.warrantyDays } : {}),
+    };
+    const purchase = buildPurchaseTransaction(userId, item, wallet, context);
+    item.purchaseTransactionId = purchase.id;
+    await db.businessItems.add(item);
+    await db.transactions.add(purchase);
+    return item;
+  });
 }
 
 export async function updateBusinessItem(
   userId: string,
   itemId: string,
   input: BusinessItemInput,
+  context: RateContext,
 ): Promise<BusinessItem> {
   assertItemInput(input);
-  return db.transaction('rw', db.businessItems, db.businessSales, async () => {
-    const existing = await getItemRecord(userId, itemId);
-    const sale = await getActiveSaleForItem(userId, itemId);
-    if (sale && input.currency !== existing.currency) {
-      throw new FinanceError('BUSINESS_CURRENCY_LOCKED');
-    }
-    if (sale && input.status !== 'sold' && input.status !== 'refunded') {
-      throw new FinanceError('BUSINESS_STATUS_LOCKED');
-    }
-    if (!sale && input.status === 'sold') {
-      throw new FinanceError('BUSINESS_STATUS_LOCKED');
-    }
-    const timestamp = now();
-    const updated: BusinessItem = {
-      ...existing,
-      name: input.name.trim(),
-      platform: input.platform?.trim() ?? '',
-      buyPriceMinor: input.buyPriceMinor,
-      plannedSellPriceMinor: input.plannedSellPriceMinor,
-      currency: input.currency,
-      buyDate: input.buyDate,
-      status: input.status,
-      updatedAt: timestamp,
-    };
-    if (input.supplier?.trim()) updated.supplier = input.supplier.trim();
-    else delete updated.supplier;
-    if (input.notes?.trim()) updated.notes = input.notes.trim();
-    else delete updated.notes;
-    if (input.expiryDate) updated.expiryDate = input.expiryDate;
-    else delete updated.expiryDate;
-    if (input.warrantyDays != null) updated.warrantyDays = input.warrantyDays;
-    else delete updated.warrantyDays;
-    await db.businessItems.put(updated);
-    return updated;
-  });
+  return db.transaction(
+    'rw',
+    [
+      db.businessItems,
+      db.businessSales,
+      db.businessAdjustments,
+      db.transactions,
+      db.wallets,
+      db.debts,
+      db.debtPayments,
+      db.categories,
+    ],
+    async () => {
+      const existing = await getItemRecord(userId, itemId);
+      const sale = await getActiveSaleForItem(userId, itemId);
+      if (sale && input.currency !== existing.currency) {
+        throw new FinanceError('BUSINESS_CURRENCY_LOCKED');
+      }
+      if (sale && input.status !== 'sold' && input.status !== 'refunded') {
+        throw new FinanceError('BUSINESS_STATUS_LOCKED');
+      }
+      if (!sale && input.status === 'sold') {
+        throw new FinanceError('BUSINESS_STATUS_LOCKED');
+      }
+      const timestamp = now();
+      const wallet = await getActiveWallet(userId, input.walletId);
+      const updated: BusinessItem = {
+        ...existing,
+        name: input.name.trim(),
+        platform: input.platform?.trim() ?? '',
+        buyPriceMinor: input.buyPriceMinor,
+        buyWalletId: wallet.id,
+        plannedSellPriceMinor: input.plannedSellPriceMinor,
+        currency: input.currency,
+        buyDate: input.buyDate,
+        status: input.status,
+        updatedAt: timestamp,
+      };
+      if (input.supplier?.trim()) updated.supplier = input.supplier.trim();
+      else delete updated.supplier;
+      if (input.notes?.trim()) updated.notes = input.notes.trim();
+      else delete updated.notes;
+      if (input.expiryDate) updated.expiryDate = input.expiryDate;
+      else delete updated.expiryDate;
+      if (input.warrantyDays != null) updated.warrantyDays = input.warrantyDays;
+      else delete updated.warrantyDays;
+      const oldPurchase = existing.purchaseTransactionId
+        ? await db.transactions.get(existing.purchaseTransactionId)
+        : undefined;
+      const purchase = buildPurchaseTransaction(
+        userId,
+        updated,
+        wallet,
+        context,
+        oldPurchase?.userId === userId ? oldPurchase.id : undefined,
+        oldPurchase?.userId === userId ? oldPurchase.createdAt : undefined,
+      );
+      updated.purchaseTransactionId = purchase.id;
+      await db.transactions.put(purchase);
+      if (sale && input.buyPriceMinor !== sale.costMinor) {
+        const revisedSale = { ...sale, costMinor: input.buyPriceMinor, updatedAt: timestamp };
+        const profit = getCollectedProfitMinor(
+          sale.salePriceMinor,
+          revisedSale.costMinor,
+          sale.paidAmountMinor,
+        );
+        if (sale.transactionId) {
+          const oldProfit = await db.transactions.get(sale.transactionId);
+          if (oldProfit?.userId === userId && !oldProfit.deletedAt) {
+            const category = await ensureBusinessProfitCategory(
+              userId,
+              profit >= 0 ? 'income' : 'expense',
+            );
+            await db.transactions.put(
+              buildSaleTransaction(
+                userId,
+                updated,
+                sale.id,
+                sale.soldAt,
+                await getActiveWallet(userId, sale.walletId ?? wallet.id),
+                context,
+                sale.note,
+                category.id,
+                profit >= 0 ? 'income' : 'expense',
+                Math.abs(profit),
+                oldProfit.id,
+                oldProfit.createdAt,
+              ),
+            );
+          }
+        }
+        if (sale.principalTransactionId) {
+          const oldPrincipal = await db.transactions.get(sale.principalTransactionId);
+          const principal = sale.paidAmountMinor - profit;
+          if (oldPrincipal?.userId === userId && !oldPrincipal.deletedAt && principal > 0) {
+            await db.transactions.put(
+              buildPrincipalTransaction(
+                userId,
+                updated,
+                sale.id,
+                principal,
+                sale.soldAt,
+                await getActiveWallet(userId, sale.walletId ?? wallet.id),
+                context,
+                oldPrincipal.id,
+                oldPrincipal.createdAt,
+              ),
+            );
+          }
+        }
+        await db.businessSales.put(revisedSale);
+        if (sale.debtId) {
+          const debt = await db.debts.get(sale.debtId);
+          if (debt?.userId === userId && !debt.deletedAt) {
+            await updateDebt(
+              userId,
+              debt.id,
+              receivableInput(
+                updated,
+                { buyerName: sale.buyerName, buyerContact: sale.buyerContact, soldAt: sale.soldAt },
+                debt.originalAmountMinor,
+                proratedCostMinor(
+                  input.buyPriceMinor,
+                  debt.originalAmountMinor,
+                  sale.salePriceMinor,
+                ),
+              ),
+              context,
+            );
+          }
+        }
+      }
+      await db.businessItems.put(updated);
+      return updated;
+    },
+  );
 }
 
 export async function duplicateBusinessItem(userId: string, itemId: string): Promise<BusinessItem> {
@@ -320,18 +533,48 @@ export async function duplicateBusinessItem(userId: string, itemId: string): Pro
     updatedAt: timestamp,
   };
   delete copy.deletedAt;
-  await db.businessItems.add(copy);
+  const purchase = copy.purchaseTransactionId
+    ? await db.transactions.get(copy.purchaseTransactionId)
+    : undefined;
+  delete copy.purchaseTransactionId;
+  if (purchase) {
+    const timestamp = now();
+    const newPurchase = {
+      ...purchase,
+      id: crypto.randomUUID(),
+      businessItemId: copy.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    copy.purchaseTransactionId = newPurchase.id;
+    await db.transaction('rw', db.businessItems, db.transactions, async () => {
+      await db.businessItems.add(copy);
+      await db.transactions.add(newPurchase);
+    });
+  } else {
+    await db.businessItems.add(copy);
+  }
   return copy;
 }
 
 export async function deleteBusinessItem(userId: string, itemId: string): Promise<void> {
-  await db.transaction('rw', db.businessItems, db.businessSales, async () => {
-    await getItemRecord(userId, itemId);
-    const sale = await getActiveSaleForItem(userId, itemId);
-    if (sale) throw new FinanceError('BUSINESS_ITEM_HAS_SALE');
-    const timestamp = now();
-    await db.businessItems.update(itemId, { deletedAt: timestamp, updatedAt: timestamp });
-  });
+  await db.transaction(
+    'rw',
+    [db.businessItems, db.businessSales, db.businessAdjustments, db.transactions],
+    async () => {
+      const item = await getItemRecord(userId, itemId);
+      const sale = await getActiveSaleForItem(userId, itemId);
+      if (sale) throw new FinanceError('BUSINESS_ITEM_HAS_SALE');
+      const timestamp = now();
+      await db.businessItems.update(itemId, { deletedAt: timestamp, updatedAt: timestamp });
+      if (item.purchaseTransactionId) {
+        await db.transactions.update(item.purchaseTransactionId, {
+          deletedAt: timestamp,
+          updatedAt: timestamp,
+        });
+      }
+    },
+  );
   await deleteCredential(userId, itemId);
 }
 
@@ -350,6 +593,7 @@ export async function createBusinessSale(
     [
       db.businessItems,
       db.businessSales,
+      db.businessAdjustments,
       db.transactions,
       db.wallets,
       db.debts,
@@ -361,32 +605,64 @@ export async function createBusinessSale(
       const item = await getItemRecord(userId, itemId);
       if (item.status === 'sold') throw new FinanceError('BUSINESS_ITEM_ALREADY_SOLD');
       if (!isSellableStatus(item.status)) throw new FinanceError('BUSINESS_ITEM_NOT_SELLABLE');
+      if (await getActiveSaleForItem(userId, itemId)) {
+        throw new FinanceError('BUSINESS_ITEM_ALREADY_SOLD');
+      }
       const paidMinor = resolvePaidMinor(input.salePriceMinor, input);
       const paymentStatus = resolvePaymentStatus(input.salePriceMinor, paidMinor);
       const saleId = crypto.randomUUID();
       const timestamp = now();
       let transactionId: string | undefined;
+      let principalTransactionId: string | undefined;
       let debtId: string | undefined;
 
       if (paidMinor > 0) {
         if (!input.walletId) throw new FinanceError('WALLET_NOT_FOUND');
         const wallet = await getActiveWallet(userId, input.walletId);
-        const transaction = buildSaleTransaction(
-          userId,
-          item,
-          saleId,
+        const profitMinor = getCollectedProfitMinor(
+          input.salePriceMinor,
+          item.buyPriceMinor,
           paidMinor,
-          input.soldAt,
-          wallet,
-          context,
-          input.note,
         );
-        await db.transactions.add(transaction);
-        transactionId = transaction.id;
+        const category = await ensureBusinessProfitCategory(
+          userId,
+          profitMinor > 0 ? 'income' : 'expense',
+        );
+        if (profitMinor !== 0) {
+          const transaction = buildSaleTransaction(
+            userId,
+            item,
+            saleId,
+            input.soldAt,
+            wallet,
+            context,
+            input.note,
+            category.id,
+            profitMinor > 0 ? 'income' : 'expense',
+            Math.abs(profitMinor),
+          );
+          await db.transactions.add(transaction);
+          transactionId = transaction.id;
+        }
+        const principalMinor = paidMinor - profitMinor;
+        if (principalMinor > 0) {
+          const principal = buildPrincipalTransaction(
+            userId,
+            item,
+            saleId,
+            principalMinor,
+            input.soldAt,
+            wallet,
+            context,
+          );
+          await db.transactions.add(principal);
+          principalTransactionId = principal.id;
+        }
       }
 
       const remainingMinor = input.salePriceMinor - paidMinor;
       if (remainingMinor > 0) {
+        const profitCategory = await ensureBusinessProfitCategory(userId);
         const debt = await createDebt(
           userId,
           receivableInput(
@@ -394,6 +670,7 @@ export async function createBusinessSale(
             input,
             remainingMinor,
             proratedCostMinor(item.buyPriceMinor, remainingMinor, input.salePriceMinor),
+            profitCategory.id,
           ),
           context,
         );
@@ -411,11 +688,13 @@ export async function createBusinessSale(
         soldAt: toOccurredAt(input.soldAt),
         paymentStatus,
         paidAmountMinor: paidMinor,
+        accountingMigrationComplete: true,
         createdAt: timestamp,
         updatedAt: timestamp,
         ...(input.buyerContact?.trim() ? { buyerContact: input.buyerContact.trim() } : {}),
         ...(input.walletId && paidMinor > 0 ? { walletId: input.walletId } : {}),
         ...(transactionId ? { transactionId } : {}),
+        ...(principalTransactionId ? { principalTransactionId } : {}),
         ...(debtId ? { debtId } : {}),
         ...(input.warrantyEndDate ? { warrantyEndDate: input.warrantyEndDate } : {}),
         ...(input.note?.trim() ? { note: input.note.trim() } : {}),
@@ -466,9 +745,19 @@ export async function updateBusinessSale(
       }
 
       let transactionId = sale.transactionId;
+      let principalTransactionId = sale.principalTransactionId;
       if (paidMinor > 0) {
         if (!input.walletId) throw new FinanceError('WALLET_NOT_FOUND');
         const wallet = await getActiveWallet(userId, input.walletId);
+        const profitMinor = getCollectedProfitMinor(
+          input.salePriceMinor,
+          item.buyPriceMinor,
+          paidMinor,
+        );
+        const category = await ensureBusinessProfitCategory(
+          userId,
+          profitMinor > 0 ? 'income' : 'expense',
+        );
         const existingTransaction = transactionId
           ? await db.transactions.get(transactionId)
           : undefined;
@@ -476,38 +765,82 @@ export async function updateBusinessSale(
           existingTransaction?.userId === userId && !existingTransaction.deletedAt
             ? existingTransaction
             : undefined;
-        const transaction = buildSaleTransaction(
-          userId,
-          item,
-          sale.id,
-          paidMinor,
-          input.soldAt,
-          wallet,
-          context,
-          input.note,
-          reusable?.id,
-          reusable?.createdAt,
-        );
-        await db.transactions.put(transaction);
-        transactionId = transaction.id;
-      } else if (transactionId) {
-        const existingTransaction = await db.transactions.get(transactionId);
-        if (existingTransaction?.userId === userId && !existingTransaction.deletedAt) {
-          await db.transactions.update(existingTransaction.id, {
-            deletedAt: timestamp,
-            updatedAt: timestamp,
-          });
+        if (profitMinor !== 0) {
+          const transaction = buildSaleTransaction(
+            userId,
+            item,
+            sale.id,
+            input.soldAt,
+            wallet,
+            context,
+            input.note,
+            category.id,
+            profitMinor > 0 ? 'income' : 'expense',
+            Math.abs(profitMinor),
+            reusable?.id,
+            reusable?.createdAt,
+          );
+          await db.transactions.put(transaction);
+          transactionId = transaction.id;
+        } else {
+          if (reusable) await db.transactions.update(reusable.id, { deletedAt: timestamp });
+          transactionId = undefined;
+        }
+        const principalMinor = paidMinor - profitMinor;
+        const existingPrincipal = principalTransactionId
+          ? await db.transactions.get(principalTransactionId)
+          : undefined;
+        const reusablePrincipal =
+          existingPrincipal?.userId === userId && !existingPrincipal.deletedAt
+            ? existingPrincipal
+            : undefined;
+        if (principalMinor > 0) {
+          const principal = buildPrincipalTransaction(
+            userId,
+            item,
+            sale.id,
+            principalMinor,
+            input.soldAt,
+            wallet,
+            context,
+            reusablePrincipal?.id,
+            reusablePrincipal?.createdAt,
+          );
+          await db.transactions.put(principal);
+          principalTransactionId = principal.id;
+        } else {
+          if (reusablePrincipal) {
+            await db.transactions.update(reusablePrincipal.id, {
+              deletedAt: timestamp,
+              updatedAt: timestamp,
+            });
+          }
+          principalTransactionId = undefined;
+        }
+      } else {
+        for (const transactionIdToDelete of [transactionId, principalTransactionId]) {
+          if (!transactionIdToDelete) continue;
+          const transaction = await db.transactions.get(transactionIdToDelete);
+          if (transaction?.userId === userId && !transaction.deletedAt) {
+            await db.transactions.update(transaction.id, {
+              deletedAt: timestamp,
+              updatedAt: timestamp,
+            });
+          }
         }
         transactionId = undefined;
+        principalTransactionId = undefined;
       }
 
       let debtId = debt?.id;
       if (targetRemainingMinor > 0) {
+        const profitCategory = await ensureBusinessProfitCategory(userId);
         const debtInput = receivableInput(
           { ...item, currency: sale.currency },
           input,
           targetRemainingMinor,
           proratedCostMinor(item.buyPriceMinor, targetRemainingMinor, input.salePriceMinor),
+          profitCategory.id,
         );
         if (debt) await updateDebt(userId, debt.id, debtInput, context);
         else {
@@ -523,9 +856,11 @@ export async function updateBusinessSale(
         ...sale,
         buyerName: input.buyerName.trim(),
         salePriceMinor: input.salePriceMinor,
+        costMinor: item.buyPriceMinor,
         soldAt: toOccurredAt(input.soldAt),
         paymentStatus,
         paidAmountMinor: paidMinor,
+        accountingMigrationComplete: true,
         updatedAt: timestamp,
       };
       if (input.buyerContact?.trim()) updated.buyerContact = input.buyerContact.trim();
@@ -534,6 +869,8 @@ export async function updateBusinessSale(
       else delete updated.walletId;
       if (transactionId) updated.transactionId = transactionId;
       else delete updated.transactionId;
+      if (principalTransactionId) updated.principalTransactionId = principalTransactionId;
+      else delete updated.principalTransactionId;
       if (debtId) updated.debtId = debtId;
       else delete updated.debtId;
       if (input.warrantyEndDate) updated.warrantyEndDate = input.warrantyEndDate;
@@ -570,14 +907,29 @@ export async function deleteBusinessSale(userId: string, saleId: string): Promis
           deletedAt: timestamp,
           updatedAt: timestamp,
         });
+        for (const linkedId of [
+          adjustment.transactionId,
+          adjustment.principalTransactionId,
+          adjustment.lossTransactionId,
+        ]) {
+          if (!linkedId) continue;
+          const linked = await db.transactions.get(linkedId);
+          if (linked?.userId === userId && !linked.deletedAt) {
+            await db.transactions.update(linked.id, {
+              deletedAt: timestamp,
+              updatedAt: timestamp,
+            });
+          }
+        }
       }
 
       if (sale.debtId) {
         const debt = await db.debts.get(sale.debtId);
         if (debt?.userId === userId && !debt.deletedAt) await deleteDebt(userId, debt.id);
       }
-      if (sale.transactionId) {
-        const transaction = await db.transactions.get(sale.transactionId);
+      for (const transactionId of [sale.transactionId, sale.principalTransactionId]) {
+        if (!transactionId) continue;
+        const transaction = await db.transactions.get(transactionId);
         if (transaction?.userId === userId && !transaction.deletedAt) {
           await db.transactions.update(transaction.id, {
             deletedAt: timestamp,
@@ -592,7 +944,7 @@ export async function deleteBusinessSale(userId: string, saleId: string): Promis
         (item.status === 'sold' || item.status === 'refunded')
       ) {
         await db.businessItems.update(item.id, {
-          status: 'in_stock',
+          status: (await getActiveSaleForItem(userId, item.id)) ? 'sold' : 'in_stock',
           updatedAt: timestamp,
         });
       }
@@ -604,14 +956,20 @@ export async function addBusinessAdjustment(
   userId: string,
   saleId: string,
   input: BusinessAdjustmentInput,
+  context: RateContext,
 ): Promise<BusinessAdjustment> {
   assertPositiveMinor(input.amountMinor);
   if (!input.occurredAt) throw new FinanceError('BUSINESS_INVALID_DATE');
   return db.transaction(
     'rw',
-    db.businessItems,
-    db.businessSales,
-    db.businessAdjustments,
+    [
+      db.businessItems,
+      db.businessSales,
+      db.businessAdjustments,
+      db.transactions,
+      db.wallets,
+      db.categories,
+    ],
     async () => {
       const sale = await getSaleRecord(userId, saleId);
       const existing = await db.businessAdjustments
@@ -634,17 +992,125 @@ export async function addBusinessAdjustment(
         createdAt: timestamp,
         updatedAt: timestamp,
         ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+        ...(input.kind === 'refund'
+          ? { refundDisposition: input.refundDisposition ?? 'loss' }
+          : {}),
       };
+      const item = await getItemRecord(userId, sale.businessItemId);
+      const walletId = input.walletId ?? sale.walletId ?? item.buyWalletId;
+      if (!walletId) throw new FinanceError('WALLET_NOT_FOUND');
+      const wallet = await getActiveWallet(userId, walletId);
+      const makeTransaction = async (
+        type: Transaction['type'],
+        amountMinor: number,
+        walletAmountMinor: number,
+        categoryId?: string,
+        note?: string,
+      ): Promise<Transaction> => ({
+        id: crypto.randomUUID(),
+        userId,
+        walletId: wallet.id,
+        type,
+        amountMinor,
+        currency: sale.currency,
+        exchangeRate: getRate(sale.currency, context),
+        exchangeRateBase: context.baseCurrency,
+        walletAmountMinor: convertAtPosting(
+          walletAmountMinor,
+          sale.currency,
+          wallet.currency,
+          context,
+        ),
+        walletCurrency: wallet.currency,
+        occurredAt: adjustment.occurredAt,
+        status: 'cleared',
+        tags: [],
+        ...(categoryId ? { categoryId } : {}),
+        businessSaleId: sale.id,
+        businessItemId: item.id,
+        ...(note ? { note } : {}),
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+
+      let totalRefunded = getAdjustmentsTotalMinor(existing, 'refund');
+      let profitReversalMinor = 0;
+      let principalMinor = 0;
+      if (input.kind === 'refund') {
+        totalRefunded += input.amountMinor;
+        profitReversalMinor =
+          sale.salePriceMinor > 0
+            ? Math.round(
+                ((sale.salePriceMinor - sale.costMinor) * input.amountMinor) / sale.salePriceMinor,
+              )
+            : 0;
+        principalMinor = input.amountMinor - profitReversalMinor;
+      }
+
+      if (input.kind === 'replacement') {
+        const category = await ensureBusinessProfitCategory(userId, 'expense');
+        const expense = await makeTransaction(
+          'expense',
+          input.amountMinor,
+          input.amountMinor,
+          category.id,
+          'Business replacement loss',
+        );
+        adjustment.transactionId = expense.id;
+        await db.transactions.add(expense);
+      } else {
+        if (profitReversalMinor !== 0) {
+          const type = profitReversalMinor > 0 ? 'expense' : 'income';
+          const category = await ensureBusinessProfitCategory(
+            userId,
+            profitReversalMinor > 0 ? 'expense' : 'income',
+          );
+          const profitEntry = await makeTransaction(
+            type,
+            Math.abs(profitReversalMinor),
+            Math.abs(profitReversalMinor),
+            category.id,
+            'Business refund profit reversal',
+          );
+          adjustment.transactionId = profitEntry.id;
+          await db.transactions.add(profitEntry);
+        }
+        if (principalMinor > 0) {
+          const principal = await makeTransaction(
+            'debt_out',
+            principalMinor,
+            principalMinor,
+            undefined,
+            'Business refund principal',
+          );
+          adjustment.principalTransactionId = principal.id;
+          await db.transactions.add(principal);
+        }
+        if (totalRefunded >= sale.salePriceMinor && adjustment.refundDisposition === 'loss') {
+          const category = await ensureBusinessProfitCategory(userId, 'expense');
+          const loss = await makeTransaction(
+            'expense',
+            sale.costMinor,
+            0,
+            category.id,
+            'Business inventory written off',
+          );
+          adjustment.lossTransactionId = loss.id;
+          await db.transactions.add(loss);
+        }
+      }
+      adjustment.walletId = wallet.id;
       await db.businessAdjustments.add(adjustment);
       if (input.kind === 'refund') {
-        const refunds = getAdjustmentsTotalMinor([...existing, adjustment], 'refund');
-        const item = await db.businessItems.get(sale.businessItemId);
-        if (item?.userId === userId && !item.deletedAt) {
-          await db.businessItems.update(item.id, {
-            status: refunds >= sale.salePriceMinor ? 'refunded' : 'sold',
-            updatedAt: timestamp,
-          });
-        }
+        await db.businessItems.update(item.id, {
+          status:
+            totalRefunded >= sale.salePriceMinor
+              ? adjustment.refundDisposition === 'return_to_stock'
+                ? 'in_stock'
+                : 'refunded'
+              : 'sold',
+          updatedAt: timestamp,
+        });
       }
       return adjustment;
     },
@@ -660,6 +1126,7 @@ export async function deleteBusinessAdjustment(
     db.businessItems,
     db.businessSales,
     db.businessAdjustments,
+    db.transactions,
     async () => {
       const adjustment = await db.businessAdjustments.get(adjustmentId);
       if (!adjustment || adjustment.userId !== userId || adjustment.deletedAt) {
@@ -671,6 +1138,20 @@ export async function deleteBusinessAdjustment(
         deletedAt: timestamp,
         updatedAt: timestamp,
       });
+      for (const transactionId of [
+        adjustment.transactionId,
+        adjustment.principalTransactionId,
+        adjustment.lossTransactionId,
+      ]) {
+        if (!transactionId) continue;
+        const transaction = await db.transactions.get(transactionId);
+        if (transaction?.userId === userId && !transaction.deletedAt) {
+          await db.transactions.update(transaction.id, {
+            deletedAt: timestamp,
+            updatedAt: timestamp,
+          });
+        }
+      }
       if (adjustment.kind === 'refund' && sale && sale.userId === userId && !sale.deletedAt) {
         const remaining = await db.businessAdjustments
           .where('saleId')
@@ -678,10 +1159,19 @@ export async function deleteBusinessAdjustment(
           .filter((row) => !row.deletedAt)
           .toArray();
         const refunds = getAdjustmentsTotalMinor(remaining, 'refund');
+        const lastRefund = remaining
+          .filter((row) => row.kind === 'refund')
+          .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt))
+          .at(-1);
         const item = await db.businessItems.get(sale.businessItemId);
         if (item?.userId === userId && !item.deletedAt) {
           await db.businessItems.update(item.id, {
-            status: refunds >= sale.salePriceMinor ? 'refunded' : 'sold',
+            status:
+              refunds >= sale.salePriceMinor
+                ? lastRefund?.refundDisposition === 'return_to_stock'
+                  ? 'in_stock'
+                  : 'refunded'
+                : 'sold',
             updatedAt: timestamp,
           });
         }

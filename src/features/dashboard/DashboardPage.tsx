@@ -52,6 +52,7 @@ import { PeriodFilter } from '@/features/finance-shared/PeriodFilter';
 import { FinanceIcon } from '@/features/finance-shared/FinanceVisuals';
 import { TransactionEditor } from '@/features/transactions/TransactionEditor';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useBalancePrivacy } from '@/hooks/useBalancePrivacy';
 import { useMoney } from '@/hooks/useMoney';
 import {
   calculateWalletBalances,
@@ -160,10 +161,6 @@ function greetingKey(hour: number): string {
   return 'dashboard.greetingNight';
 }
 
-function maskAmount(visible: boolean, content: ReactNode, masked = '••••••') {
-  return visible ? content : <span aria-hidden="true">{masked}</span>;
-}
-
 function ChartEmpty({ message }: { message: string }) {
   return (
     <div className="flex h-full min-h-48 items-center justify-center rounded-xl border border-dashed border-line text-sm text-content-muted">
@@ -200,59 +197,80 @@ export default function DashboardPage() {
   const userId = user?.id;
   const data = useLiveQuery(async () => {
     if (!userId) return undefined;
-    const [wallets, categories, transactions, debts, debtPayments, sales, adjustments, budgets] =
-      await Promise.all([
-        db.wallets
-          .where('userId')
-          .equals(userId)
-          .filter((wallet) => !wallet.deletedAt)
-          .sortBy('sortOrder'),
-        db.categories
-          .where('userId')
-          .equals(userId)
-          .filter((category) => !category.deletedAt)
-          .toArray(),
-        db.transactions.where('userId').equals(userId).toArray(),
-        db.debts
-          .where('userId')
-          .equals(userId)
-          .filter((debt) => !debt.deletedAt)
-          .toArray(),
-        db.debtPayments
-          .where('userId')
-          .equals(userId)
-          .filter((payment) => !payment.deletedAt)
-          .toArray(),
-        db.businessSales
-          .where('userId')
-          .equals(userId)
-          .filter((sale) => !sale.deletedAt)
-          .toArray(),
-        db.businessAdjustments
-          .where('userId')
-          .equals(userId)
-          .filter((adjustment) => !adjustment.deletedAt)
-          .toArray(),
-        db.budgets
-          .where('userId')
-          .equals(userId)
-          .filter((budget) => !budget.deletedAt && !budget.isArchived)
-          .toArray(),
-      ]);
-    return { wallets, categories, transactions, debts, debtPayments, sales, adjustments, budgets };
+    const [
+      wallets,
+      categories,
+      transactions,
+      debts,
+      debtPayments,
+      sales,
+      adjustments,
+      budgets,
+      businessItems,
+    ] = await Promise.all([
+      db.wallets
+        .where('userId')
+        .equals(userId)
+        .filter((wallet) => !wallet.deletedAt)
+        .sortBy('sortOrder'),
+      db.categories
+        .where('userId')
+        .equals(userId)
+        .filter((category) => !category.deletedAt)
+        .toArray(),
+      db.transactions.where('userId').equals(userId).toArray(),
+      db.debts
+        .where('userId')
+        .equals(userId)
+        .filter((debt) => !debt.deletedAt)
+        .toArray(),
+      db.debtPayments
+        .where('userId')
+        .equals(userId)
+        .filter((payment) => !payment.deletedAt)
+        .toArray(),
+      db.businessSales
+        .where('userId')
+        .equals(userId)
+        .filter((sale) => !sale.deletedAt)
+        .toArray(),
+      db.businessAdjustments
+        .where('userId')
+        .equals(userId)
+        .filter((adjustment) => !adjustment.deletedAt)
+        .toArray(),
+      db.budgets
+        .where('userId')
+        .equals(userId)
+        .filter((budget) => !budget.deletedAt && !budget.isArchived)
+        .toArray(),
+      db.businessItems
+        .where('userId')
+        .equals(userId)
+        .filter((item) => !item.deletedAt)
+        .toArray(),
+    ]);
+    return {
+      wallets,
+      categories,
+      transactions,
+      debts,
+      debtPayments,
+      sales,
+      adjustments,
+      budgets,
+      businessItems,
+    };
   }, [userId]);
 
   const [today] = useState(() => new Date());
   const todayKey = useMemo(() => getLocalDateKey(today), [today]);
   const [period, setPeriod] = useState<PeriodKey>('month');
+  const { hideBalance, setHideBalance } = useBalancePrivacy();
   const [customStart, setCustomStart] = useState(() =>
     format(new Date(today.getFullYear(), today.getMonth(), 1), 'yyyy-MM-dd'),
   );
   const [customEnd, setCustomEnd] = useState(() => getLocalDateKey(today));
-  const [balanceVisible, setBalanceVisible] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    return window.localStorage.getItem('ipungapps-balance-hidden') !== '1';
-  });
   const [editorType, setEditorType] = useState<EditableTransactionType | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [draftActions, setDraftActions] = useState<QuickActionId[]>([]);
@@ -422,7 +440,14 @@ export default function DashboardPage() {
   }, [toDisplay, transactions, wallets]);
 
   const totalBalanceMinor = walletBalances.reduce((total, item) => total + item.balanceMinor, 0);
-  const netWorth = totalBalanceMinor + debtSummary.receivableMinor - debtSummary.payableMinor;
+  const inventoryValueMinor = (data?.businessItems ?? [])
+    .filter((item) => item.status === 'in_stock' || item.status === 'reserved')
+    .reduce((total, item) => total + toDisplay(item.buyPriceMinor, item.currency), 0);
+  const netWorth =
+    totalBalanceMinor +
+    inventoryValueMinor +
+    debtSummary.receivableMinor -
+    debtSummary.payableMinor;
 
   const trendData = useMemo(() => {
     const buckets = createTrendBuckets(range);
@@ -518,11 +543,7 @@ export default function DashboardPage() {
   const quickActionIds = normalizeQuickActionIds(settings?.quickActionIds ?? defaultQuickActionIds);
 
   const toggleBalance = () => {
-    setBalanceVisible((current) => {
-      const next = !current;
-      window.localStorage.setItem('ipungapps-balance-hidden', next ? '1' : '0');
-      return next;
-    });
+    void setHideBalance(!hideBalance).catch(() => toast.error(t('settings.saveFailed')));
   };
 
   const openCustomize = () => {
@@ -640,16 +661,14 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={toggleBalance}
-                  aria-pressed={!balanceVisible}
-                  aria-label={
-                    balanceVisible ? t('dashboard.hideBalance') : t('dashboard.showBalance')
-                  }
+                  aria-pressed={hideBalance}
+                  aria-label={hideBalance ? t('dashboard.showBalance') : t('dashboard.hideBalance')}
                   className="ml-1 inline-flex h-11 w-11 items-center justify-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 >
-                  {balanceVisible ? (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
-                  ) : (
+                  {hideBalance ? (
                     <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
                   )}
                 </button>
               </div>
@@ -657,11 +676,7 @@ export default function DashboardPage() {
                 className="mt-3 text-4xl font-bold tabular-nums tracking-tight xl:text-5xl"
                 aria-live="polite"
               >
-                {maskAmount(
-                  balanceVisible,
-                  <Money amountMinor={totalBalanceMinor} animate={!reduceMotion} />,
-                  '••••••••',
-                )}
+                <Money sensitive amountMinor={totalBalanceMinor} animate={!reduceMotion} />
               </p>
               <p className="mt-2 text-sm text-white/80">{t('dashboard.totalBalanceHint')}</p>
             </div>
@@ -673,10 +688,7 @@ export default function DashboardPage() {
                   {t('dashboard.income')}
                 </div>
                 <p className="mt-2 text-lg font-bold tabular-nums sm:text-xl">
-                  {maskAmount(
-                    balanceVisible,
-                    <Money amountMinor={totals.incomeMinor} animate={!reduceMotion} />,
-                  )}
+                  <Money sensitive amountMinor={totals.incomeMinor} animate={!reduceMotion} />
                 </p>
                 <p
                   className="mt-1 text-xs text-white/80"
@@ -693,10 +705,7 @@ export default function DashboardPage() {
                   {t('dashboard.expense')}
                 </div>
                 <p className="mt-2 text-lg font-bold tabular-nums sm:text-xl">
-                  {maskAmount(
-                    balanceVisible,
-                    <Money amountMinor={totals.expenseMinor} animate={!reduceMotion} />,
-                  )}
+                  <Money sensitive amountMinor={totals.expenseMinor} animate={!reduceMotion} />
                 </p>
                 <p
                   className="mt-1 text-xs text-white/80"
@@ -718,11 +727,9 @@ export default function DashboardPage() {
             label={t('dashboard.cards.netCashflow')}
             icon={PiggyBank}
             tone="brand"
-            value={<Money amountMinor={netCashflow} animate={!reduceMotion} />}
+            value={<Money sensitive amountMinor={netCashflow} animate={!reduceMotion} />}
             hint={t('dashboard.cards.netCashflowHint')}
             info={t('dashboard.cards.netCashflowInfo')}
-            masked={!balanceVisible}
-            maskedLabel={t('common.hiddenValue')}
             {...(period !== 'custom' && netChange != null
               ? {
                   delta: (
@@ -738,41 +745,44 @@ export default function DashboardPage() {
             label={t('dashboard.cards.netWorth')}
             icon={WalletIcon}
             tone="emerald"
-            value={<Money amountMinor={netWorth} animate={!reduceMotion} />}
+            value={<Money sensitive amountMinor={netWorth} animate={!reduceMotion} />}
             hint={t('dashboard.cards.netWorthHint')}
             info={t('dashboard.cards.netWorthInfo')}
-            masked={!balanceVisible}
-            maskedLabel={t('common.hiddenValue')}
+          />
+          <StatCard
+            label={t('dashboard.cards.inventory')}
+            icon={Store}
+            tone="brand"
+            value={<Money sensitive amountMinor={inventoryValueMinor} animate={!reduceMotion} />}
+            hint={t('dashboard.cards.inventoryHint')}
           />
           <StatCard
             label={t('dashboard.cards.receivables')}
             icon={HandCoins}
             tone="income"
-            value={<Money amountMinor={debtSummary.receivableMinor} animate={!reduceMotion} />}
+            value={
+              <Money sensitive amountMinor={debtSummary.receivableMinor} animate={!reduceMotion} />
+            }
             hint={t('dashboard.cards.receivablesHint', { count: debtSummary.receivableCount })}
             info={t('dashboard.cards.receivablesInfo')}
-            masked={!balanceVisible}
-            maskedLabel={t('common.hiddenValue')}
           />
           <StatCard
             label={t('dashboard.cards.payables')}
             icon={ArrowUpRight}
             tone="expense"
-            value={<Money amountMinor={debtSummary.payableMinor} animate={!reduceMotion} />}
+            value={
+              <Money sensitive amountMinor={debtSummary.payableMinor} animate={!reduceMotion} />
+            }
             hint={t('dashboard.cards.payablesHint', { count: debtSummary.payableCount })}
             info={t('dashboard.cards.payablesInfo')}
-            masked={!balanceVisible}
-            maskedLabel={t('common.hiddenValue')}
           />
           <StatCard
             label={t('dashboard.cards.businessProfit')}
             icon={Store}
             tone="amber"
-            value={<Money amountMinor={businessProfit} animate={!reduceMotion} />}
+            value={<Money sensitive amountMinor={businessProfit} animate={!reduceMotion} />}
             hint={t('dashboard.cards.businessProfitHint')}
             info={t('dashboard.cards.businessProfitInfo')}
-            masked={!balanceVisible}
-            maskedLabel={t('common.hiddenValue')}
           />
           <StatCard
             label={t('dashboard.cards.budgetStatus')}

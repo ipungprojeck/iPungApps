@@ -9,6 +9,7 @@ import {
 } from './defaults';
 import { createStarterRateRecords, ensureExchangeRates } from './exchange-rates';
 import { defaultQuickActionIds } from './quick-actions';
+import { readBalanceHiddenPreference } from '@/store/balancePrivacyStore';
 import {
   generateRecoveryCode,
   hashRecoveryCode,
@@ -80,6 +81,7 @@ function defaultSettings(
   return {
     id: createId(),
     userId: user.id,
+    privacy: { hideBalance: false },
     theme,
     locale: user.locale,
     baseCurrency: user.baseCurrency,
@@ -119,8 +121,11 @@ async function ensureSettings(
     // "Never" without touching any other stored preference.
     const migrateSessionDefaults =
       (existing.sessionDefaultsVersion ?? 1) < SESSION_DEFAULTS_VERSION;
+    const hideBalance =
+      existing.privacy?.hideBalance ?? readBalanceHiddenPreference(user.id) ?? false;
     settings = {
       ...existing,
+      privacy: { ...existing.privacy, hideBalance },
       locale: user.locale,
       baseCurrency: user.baseCurrency,
       displayCurrency: existing.displayCurrency ?? existing.baseCurrency,
@@ -154,7 +159,8 @@ async function ensureSettings(
       settings.idleTimeoutMinutes !== existing.idleTimeoutMinutes ||
       settings.vaultAutoLockMinutes !== existing.vaultAutoLockMinutes ||
       settings.sessionDefaultsVersion !== existing.sessionDefaultsVersion ||
-      settings.quickActionIds !== existing.quickActionIds
+      settings.quickActionIds !== existing.quickActionIds ||
+      settings.privacy?.hideBalance !== existing.privacy?.hideBalance
     ) {
       await db.settings.put(settings);
     }

@@ -1,7 +1,12 @@
 import 'fake-indexeddb/auto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db';
-import { createBusinessItem } from '@/lib/business-service';
+import {
+  createBusinessItem as createBusinessItemRecord,
+  type BusinessItemInput,
+} from '@/lib/business-service';
+import type { RateContext } from '@/lib/transaction-service';
+import { createWallet } from '@/lib/wallet-service';
 import {
   buildVaultBackup,
   createEmptyCredentialPayload,
@@ -16,10 +21,27 @@ import { deriveVaultKey, VAULT_ITERATIONS } from '@/lib/vault-crypto';
 import type { CredentialPayload } from '@/types';
 
 const userId = 'user-vault';
+const context: RateContext = { baseCurrency: 'IDR', rates: { IDR: 1 } };
+let walletId = '';
+
+function createBusinessItem(
+  user: string,
+  input: Omit<BusinessItemInput, 'walletId'>,
+): ReturnType<typeof createBusinessItemRecord> {
+  return createBusinessItemRecord(user, { ...input, walletId }, context);
+}
 
 beforeEach(async () => {
   await db.open();
   await Promise.all(db.tables.map((table) => table.clear()));
+  const wallet = await createWallet(userId, {
+    name: 'Cash',
+    type: 'cash',
+    currency: 'IDR',
+    openingBalanceMinor: 1_000_000,
+    color: '#10b981',
+  });
+  walletId = wallet.id;
 });
 
 afterAll(() => {

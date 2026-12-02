@@ -8,6 +8,9 @@ export type DateFormatPreference = 'short' | 'medium' | 'long' | 'full';
 
 export interface AppSettings extends RecordMetadata {
   userId: EntityId;
+  privacy?: {
+    hideBalance?: boolean;
+  };
   theme: ThemePreference;
   locale: string;
   baseCurrency: CurrencyCode;

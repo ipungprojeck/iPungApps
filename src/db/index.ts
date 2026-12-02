@@ -115,6 +115,23 @@ export class AppDatabase extends Dexie {
       transactions:
         'id, userId, walletId, categoryId, [userId+occurredAt], [walletId+occurredAt], type, status, transferGroupId, transferLeg, receiptId, recurringTransactionId, recurringOccurrenceDate, [userId+recurringTransactionId+recurringOccurrenceDate], businessSaleId, debtId, debtPaymentId, [userId+debtId], *tags, createdAt, updatedAt',
     });
+
+    this.version(8)
+      .stores({
+        businessItems:
+          'id, userId, [userId+status], platform, supplier, [userId+platform], buyDate, purchaseTransactionId, createdAt, updatedAt',
+        transactions:
+          'id, userId, walletId, categoryId, [userId+occurredAt], [walletId+occurredAt], type, status, transferGroupId, transferLeg, receiptId, recurringTransactionId, recurringOccurrenceDate, [userId+recurringTransactionId+recurringOccurrenceDate], businessSaleId, businessItemId, debtId, debtPaymentId, [userId+debtId], *tags, createdAt, updatedAt',
+      })
+      .upgrade(async (transaction) => {
+        const items = await transaction.table('businessItems').toArray();
+        await transaction.table('businessItems').bulkPut(
+          items.map((item) => ({
+            ...item,
+            accountingMigrationRequired: !item.purchaseTransactionId,
+          })),
+        );
+      });
   }
 }
 

@@ -24,6 +24,7 @@ export interface DebtInput {
   description?: string | undefined;
   notes?: string | undefined;
   costPriceMinor?: number | undefined;
+  profitCategoryId?: string | undefined;
   originalAmountMinor: number;
   currency: CurrencyCode;
   openedAt: string;
@@ -347,7 +348,9 @@ async function writePaymentLedger(input: WritePaymentLedgerInput): Promise<Payme
       profitMinor > 0
         ? input.profitCategoryId
           ? { id: input.profitCategoryId }
-          : await ensureDebtProfitCategory(userId)
+          : input.debt.profitCategoryId
+            ? { id: input.debt.profitCategoryId }
+            : await ensureDebtProfitCategory(userId)
         : undefined;
     profitTransactionId = await upsertLeg(userId, input.profitTransactionId, (id, createdAt) =>
       buildLedgerTransaction({
@@ -490,6 +493,7 @@ export async function createDebt(
       ...(input.description?.trim() ? { description: input.description.trim() } : {}),
       ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
       ...(input.costPriceMinor != null ? { costPriceMinor: input.costPriceMinor } : {}),
+      ...(input.profitCategoryId ? { profitCategoryId: input.profitCategoryId } : {}),
       ...(input.dueDate ? { dueDate: input.dueDate } : {}),
     };
     if (wallet) {
@@ -565,6 +569,9 @@ export async function updateDebt(
         ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
         ...(input.direction === 'receivable' && input.costPriceMinor != null
           ? { costPriceMinor: input.costPriceMinor }
+          : {}),
+        ...((input.profitCategoryId ?? existing.profitCategoryId)
+          ? { profitCategoryId: input.profitCategoryId ?? existing.profitCategoryId }
           : {}),
         ...(input.dueDate ? { dueDate: input.dueDate } : {}),
         ...(wallet ? { walletId: wallet.id } : {}),

@@ -11,6 +11,7 @@ import type {
 export type BusinessItemStatus = 'in_stock' | 'reserved' | 'sold' | 'expired' | 'refunded';
 export type SalePaymentStatus = 'paid' | 'pending' | 'partial';
 export type BusinessAdjustmentKind = 'refund' | 'replacement';
+export type RefundDisposition = 'return_to_stock' | 'loss';
 export type PaymentMethod = 'cash' | 'bank_transfer' | 'card' | 'e_wallet' | 'other';
 
 export interface BusinessItem extends SoftDeletableRecord {
@@ -19,6 +20,9 @@ export interface BusinessItem extends SoftDeletableRecord {
   platform: string;
   supplier?: string;
   buyPriceMinor: MoneyMinor;
+  buyWalletId?: EntityId;
+  purchaseTransactionId?: EntityId;
+  accountingMigrationRequired?: boolean;
   plannedSellPriceMinor: MoneyMinor;
   currency: CurrencyCode;
   buyDate: ISODate;
@@ -41,6 +45,8 @@ export interface BusinessSale extends SoftDeletableRecord {
   paidAmountMinor: MoneyMinor;
   walletId?: EntityId;
   transactionId?: EntityId;
+  principalTransactionId?: EntityId;
+  accountingMigrationComplete?: boolean;
   debtId?: EntityId;
   warrantyEndDate?: ISODate;
   note?: string;
@@ -53,6 +59,11 @@ export interface BusinessAdjustment extends SoftDeletableRecord {
   amountMinor: MoneyMinor;
   occurredAt: ISODateTime;
   note?: string;
+  transactionId?: EntityId;
+  principalTransactionId?: EntityId;
+  lossTransactionId?: EntityId;
+  walletId?: EntityId;
+  refundDisposition?: RefundDisposition;
 }
 
 export interface CredentialCustomField {
