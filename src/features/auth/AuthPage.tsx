@@ -1,8 +1,9 @@
-import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Monitor, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { AuthLanguageMenu } from '@/features/auth/AuthLanguageMenu';
 import { changeLanguage } from '@/i18n';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -42,6 +43,8 @@ export default function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const showArtwork = useMediaQuery('(min-width: 1024px)');
+  const theme = useUIStore((state) => state.theme);
+  const setTheme = useUIStore((state) => state.setTheme);
   const [mode, setMode] = useState<AuthMode>('login');
   const [identifier, setIdentifier] = useState('');
   const [profiles, setProfiles] = useState<AuthUser[]>([]);
@@ -49,6 +52,14 @@ export default function AuthPage() {
   const [recoveryDialog, setRecoveryDialog] = useState<RecoveryDialogState | null>(null);
   const requestedPath = (location.state as { from?: string } | null)?.from;
   const from = getInternalReturnPath(requestedPath);
+  const themeIcon =
+    theme === 'light' ? (
+      <Sun className="h-5 w-5" aria-hidden="true" />
+    ) : theme === 'dark' ? (
+      <Moon className="h-5 w-5" aria-hidden="true" />
+    ) : (
+      <Monitor className="h-5 w-5" aria-hidden="true" />
+    );
 
   useEffect(() => {
     void listLocalProfiles()
@@ -103,7 +114,7 @@ export default function AuthPage() {
         : { title: t('auth.welcomeBack'), description: t('auth.loginDescription') };
 
   return (
-    <div className="min-h-screen bg-canvas text-content lg:grid lg:grid-cols-[46%_54%]">
+    <div className="min-h-screen overflow-x-clip bg-canvas text-content lg:grid lg:grid-cols-[46%_54%]">
       {showArtwork && (
         <Suspense fallback={null}>
           <AuthArtwork />
@@ -114,18 +125,41 @@ export default function AuthPage() {
           className="absolute inset-x-0 top-0 h-56 bg-mesh opacity-50 lg:hidden"
           aria-hidden="true"
         />
-        <header className="relative z-10 flex items-center justify-between gap-3">
-          <div className="lg:hidden">
-            <Logo />
+        <header className="relative z-10 flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 lg:hidden">
+            <Logo compact className="shrink-0" />
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-lg font-bold leading-tight tracking-tight text-slate-950 dark:text-white">
+                {t('common.appNamePrefix')}
+                <span className="text-brand-700 dark:text-brand-400">
+                  {t('common.appNameSuffix')}
+                </span>
+              </span>
+              <span className="hidden text-[11px] font-medium leading-tight text-slate-500 dark:text-slate-400 sm:block">
+                {t('common.financeBusiness')}
+              </span>
+            </span>
           </div>
-          <div className="ml-auto flex items-center gap-2">
-            <LanguageSwitcher />
-            <ThemeToggle compact />
+          <div className="relative ml-auto flex shrink-0 items-center gap-2">
+            <AuthLanguageMenu className="sm:hidden" />
+            <button
+              type="button"
+              aria-label={`${t('settings.theme')}: ${t(`common.${theme}Mode`)}`}
+              title={t(`common.${theme}Mode`)}
+              onClick={() => {
+                setTheme(theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light');
+              }}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-surface-muted/70 text-content shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 sm:hidden"
+            >
+              {themeIcon}
+            </button>
+            <LanguageSwitcher className="hidden sm:inline-flex" />
+            <ThemeToggle compact className="hidden sm:inline-flex" />
           </div>
         </header>
 
-        <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10">
-          <div className="rounded-[1.75rem] border border-line bg-surface/90 p-6 shadow-elevated backdrop-blur-xl sm:p-8">
+        <div className="relative z-10 mx-auto flex w-full min-w-0 max-w-md flex-1 flex-col justify-center py-10">
+          <div className="w-full min-w-0 rounded-[1.75rem] border border-line bg-surface/90 p-5 shadow-elevated backdrop-blur-xl sm:p-8">
             {mode !== 'recovery' && (
               <div
                 className="mb-7 grid grid-cols-2 rounded-2xl bg-surface-muted p-1"
@@ -164,8 +198,8 @@ export default function AuthPage() {
 
             <div key={mode} className="animate-auth-enter">
               <div className="mb-6">
-                <h1 className="text-title text-content">{heading.title}</h1>
-                <p className="mt-2 text-sm leading-relaxed text-content-muted">
+                <h1 className="break-words text-title text-content">{heading.title}</h1>
+                <p className="mt-2 break-words text-sm leading-relaxed text-content-muted">
                   {heading.description}
                 </p>
               </div>
@@ -241,9 +275,9 @@ export default function AuthPage() {
             )}
           </div>
 
-          <p className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-content-muted">
-            <ShieldCheck className="h-4 w-4 text-income-700" aria-hidden="true" />
-            {t('auth.localFirstDescription')}
+          <p className="mt-6 flex min-w-0 flex-wrap items-center justify-center gap-2 text-center text-xs text-content-muted">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-income-700" aria-hidden="true" />
+            <span className="min-w-0 break-words">{t('auth.localFirstDescription')}</span>
           </p>
         </div>
       </main>
